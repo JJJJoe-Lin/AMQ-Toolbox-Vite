@@ -7,7 +7,7 @@ import {
     AsyncFzf
 } from 'fzf';
 
-function NormalizeName(name, camelize=false) {
+function NormalizeName(name) {
     const rules = [
         {input: "ä@âàáạåæā", output: "a"},
         {input: "ß", output: "b"},
@@ -33,36 +33,7 @@ function NormalizeName(name, camelize=false) {
     name.split('').forEach(c => {
         ret += rule_map.get(c) ?? c;
     });
-    if (camelize) {
-        ret = ret.replace(/(:?^\w|[A-Z]|\b\w)/g, (word) => word.toUpperCase());
-    }
     return ret.replace(/\s\s+/g, ' ');
-}
-
-const InvalidAbbrRegex = /[^A-Z0-9:-]/;
-
-function Abbreviate(name) {
-    if (name.length == 0) {
-        return ["", []];
-    }
-    let abbr = name[0], abbr_offset = [0];
-    for (let i = 1; i < name.length; ++i) {
-        let current = name[i]
-        let previous = name[i - 1]
-        let next = name[i + 1] || ''
-        if (InvalidAbbrRegex.test(current))  {
-            continue;
-        }
-        if (current == ':' && next != ' ') {
-            continue;
-        }
-        if (current == '-' && previous != ' ' && next != ' ') {
-            continue;
-        }
-        abbr += current;
-        abbr_offset.push(i);
-    }
-    return [abbr, abbr_offset];
 }
 
 function ToItemList(fzf_entries) {
@@ -93,7 +64,6 @@ class FinderResult {
         this.start = item.name.length
         this.end = 0
         this.matched = 0
-        this.abbr_score = 0
         this.score = 0
         this.basic_score = 0
     }
@@ -102,7 +72,6 @@ class FinderResult {
         this.start = this.item.name.length
         this.end = 0
         this.matched = 0
-        this.abbr_score = 0
         this.score = 0
         this.basic_score = 0
     }
@@ -117,20 +86,8 @@ class FinderResult {
             this.matched += 1
         }
     }
-    setAbbrResult(result) {
-        this.abbr_score = result.score
-        this.positions.clear()
-        for (const pos of result.positions) {
-            if (!(pos in this.item.abbr_offset)) {
-                console.log(`${pos} is not in ${this.item.abbr_offset}`);
-                continue;
-            }
-            this.positions.add(this.item.abbr_offset[pos])
-        }
-    }
     getNormScore(value) {
-        let score = this.abbr_score || this.score
-        return this.#normScore(value, score);
+        return this.#normScore(value, this.score);
     }
     #goodScore(terms) {
         let concat_value = terms.join('')
@@ -160,7 +117,6 @@ class Finder {
     constructor(items) {
         this.items = items
         this.selector = (item) => item.normalized
-        this.abbr_selector = (item) => item.abbr
         this.finder_opt = {
             casing: "case-insensitive",
             selector: this.selector,
@@ -171,22 +127,14 @@ class Finder {
             selector: this.selector,
             sort: false,
         };
-        this.abbr_filter_opt = {
-            selector: this.abbr_selector,
-            sort: false,
-        };
         this.finder = new Fzf(items, this.finder_opt);
         this.filter = new Fzf(items, this.filter_opt);
-        this.abbr_filter = new Fzf(items, this.abbr_filter_opt);
     }
     find(value) {
         return this.finder.find(value)
     }
     filt(value) {
         return this.filter.find(value)
-    }
-    abbr_filt(value) {
-        return this.abbr_filter.find(value)
     }
 }
 
@@ -195,9 +143,7 @@ export class CustomFzf {
         let fzfList = [];
         for (let [idx, item] of itemList.entries()) {
             let normalized = NormalizeName(item)
-            let camel_normalized = NormalizeName(item, true)
-            const [abbr, abbr_offset] = Abbreviate(camel_normalized)
-            fzfList.push({index: idx, name: item, normalized: normalized, abbr: abbr, abbr_offset: abbr_offset});
+            fzfList.push({index: idx, name: item, normalized: normalized});
         }
         this.default_finder = new Finder(fzfList)
 
@@ -243,25 +189,8 @@ export class CustomFzf {
                 entries[idx].merge(entry);
             }
         }
-        let filtered_entries
-        if (terms.length == 1 && !InvalidAbbrRegex.test(input)) {
-            let abbr_term = input
-            let abbr_entries = finder.abbr_filt(abbr_term)
-            for (let entry of abbr_entries) {
-                let idx = entry.item.index
-                entries[idx].setAbbrResult(entry)
-            }
-            filtered_entries = entries.filter((e) => e.abbr_score > 0 || e.matched == terms.length)
-        } else {
-            filtered_entries = entries.filter((e) => e.matched == terms.length)
-        }
+        let filtered_entries = entries.filter((e) => e.matched == terms.length)
         filtered_entries.sort(function(a, b) {
-            if (a.abbr_score != b.abbr_score) {
-                return b.abbr_score - a.abbr_score
-            }
-            if (a.abbr_score > 0 && a.item.abbr.length != b.item.abbr.length) {
-                return a.item.abbr.length - b.item.abbr.length
-            }
             if (a.score != b.score) {
                 return b.score - a.score
             }
@@ -308,12 +237,6 @@ export class CustomFzf {
 
         // sort by extended match score and basic match score
         entries.sort(function(a, b) {
-            if (a.abbr_score != b.abbr_score) {
-                return b.abbr_score - a.abbr_score
-            }
-            if (a.abbr_score > 0 && a.item.abbr.length != b.item.abbr.length) {
-                return a.item.abbr.length - b.item.abbr.length
-            }
             if (a.score != b.score) {
                 return b.score - a.score
             }
