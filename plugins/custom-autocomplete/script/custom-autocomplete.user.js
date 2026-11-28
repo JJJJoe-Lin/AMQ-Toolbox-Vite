@@ -14,7 +14,7 @@
 // ==/UserScript==
 
 (function() {
-	// \0./main-hXAMuem_.js
+	// \0./main-CrRNEEPh.js
 	var Container = class {
 		self;
 		name;
@@ -1734,7 +1734,7 @@
 	}
 	var InvalidAbbrRegex = /[^A-Z0-9:-]/;
 	function Abbreviate(name) {
-		if (name.length == 0) return "";
+		if (name.length == 0) return ["", []];
 		let abbr = name[0], abbr_offset = [0];
 		for (let i = 1; i < name.length; ++i) {
 			let current = name[i];
@@ -1755,9 +1755,10 @@
 	}
 	function BuildTerms(input) {
 		input = input.trim();
+		if (input.length === 0) return [];
 		input = input.replace(/\\ /g, "	");
 		let terms = input.split(/ +/);
-		for (let i in terms) terms[i] = terms[i].replace(/\t/g, " ");
+		for (let i = 0; i < terms.length; ++i) terms[i] = terms[i].replace(/\t/g, " ");
 		return terms;
 	}
 	var FinderResult = class {
@@ -1791,8 +1792,8 @@
 			this.abbr_score = result.score;
 			this.positions.clear();
 			for (const pos of result.positions) {
-				if (!pos in this.item.abbr_offset) {
-					console.log(`{pos} is not in {this.item.abbr_offset}`);
+				if (!(pos in this.item.abbr_offset)) {
+					console.log(`${pos} is not in ${this.item.abbr_offset}`);
 					continue;
 				}
 				this.positions.add(this.item.abbr_offset[pos]);
@@ -1882,13 +1883,13 @@
 			this.default_entries = fzfList.map((item) => new FinderResult(item));
 		}
 		getFinder(input) {
-			for (let [k, _] of this.finder_map) if (input.includes(k)) return this.finder_map.get(k);
+			for (let [k, finder] of this.finder_map) if (input.includes(k)) return finder;
 			return this.default_finder;
 		}
 		extendedFind(input, limit = 1e3) {
 			let finder = this.getFinder(input);
 			let terms = BuildTerms(input);
-			if (terms.length == 0) return;
+			if (terms.length == 0) return [];
 			let entries = this.default_entries;
 			for (let entry of entries) entry.reset();
 			for (let term of terms) {
@@ -1914,7 +1915,7 @@
 		find(value) {
 			let terms = BuildTerms(value);
 			let entries = this.extendedFind(value);
-			if (!entries) console.log("Nothing found in extendedFind()");
+			if (!entries || entries.length === 0) return [];
 			let basic_fzf = new Fzf(ToItemList(entries), {
 				casing: "case-insensitive",
 				selector: (item) => item.normalized,
@@ -1937,7 +1938,7 @@
 				if (a.abbr_score != b.abbr_score) return b.abbr_score - a.abbr_score;
 				if (a.abbr_score > 0 && a.item.abbr.length != b.item.abbr.length) return a.item.abbr.length - b.item.abbr.length;
 				if (a.score != b.score) return b.score - a.score;
-				if (a.score != b.basic_score) return b.basic_score - a.basic_score;
+				if (a.basic_score != b.basic_score) return b.basic_score - a.basic_score;
 				if (a.item.normalized.length != b.item.normalized.length) return a.item.normalized.length - b.item.normalized.length;
 				return a.start - b.start;
 			});
@@ -1970,13 +1971,7 @@
 			var element = document.createElement(tag);
 			for (var i in o) {
 				var val = o[i];
-				if (i === "inside") $(val).appendChild(element);
-				else if (i === "around") {
-					var ref = $(val);
-					ref.parentNode.insertBefore(element, ref);
-					element.appendChild(ref);
-					if (ref.getAttribute("autofocus") != null) ref.focus();
-				} else if (i in element) element[i] = val;
+				if (i in element) element[i] = val;
 				else element.setAttribute(i, val);
 			}
 			return element;
@@ -2028,14 +2023,13 @@
 		let timeTaken = Date.now() - startTime;
 		if (timeTaken > 100) console.log("fzf search took long time:", timeTaken, "ms");
 		let fzf_suggestions = [];
-		for (let i in entries) {
-			if (i >= this.maxItems) break;
+		for (let i = 0; i < entries.length && i < this.maxItems; ++i) {
 			let entry = entries[i];
 			let positions = entry.positions;
 			let name = entry.item.name;
 			let label = "";
-			for (let i = 0; i < name.length; ++i) if (positions.has(i)) label += "<mark>" + name[i] + "</mark>";
-			else label += name[i];
+			for (let j = 0; j < name.length; ++j) if (positions.has(j)) label += "<mark>" + name[j] + "</mark>";
+			else label += name[j];
 			let norm_score = entry.getNormScore(normalizedValue);
 			norm_score = Math.min(1, norm_score);
 			norm_score = Math.max(0, norm_score);

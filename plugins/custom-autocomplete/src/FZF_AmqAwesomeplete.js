@@ -43,7 +43,7 @@ const InvalidAbbrRegex = /[^A-Z0-9:-]/;
 
 function Abbreviate(name) {
     if (name.length == 0) {
-        return ""
+        return ["", []];
     }
     let abbr = name[0], abbr_offset = [0];
     for (let i = 1; i < name.length; ++i) {
@@ -75,9 +75,12 @@ function ToItemList(fzf_entries) {
 
 function BuildTerms(input) {
     input = input.trim()
+    if (input.length === 0) {
+        return []
+    }
     input = input.replace(/\\ /g, "\t")
     let terms = input.split(/ +/)
-    for (let i in terms) {
+    for (let i = 0; i < terms.length; ++i) {
         terms[i] = terms[i].replace(/\t/g, " ")
     }
     return terms
@@ -118,8 +121,8 @@ class FinderResult {
         this.abbr_score = result.score
         this.positions.clear()
         for (const pos of result.positions) {
-            if (!pos in this.item.abbr_offset) {
-                console.log(`{pos} is not in {this.item.abbr_offset}`);
+            if (!(pos in this.item.abbr_offset)) {
+                console.log(`${pos} is not in ${this.item.abbr_offset}`);
                 continue;
             }
             this.positions.add(this.item.abbr_offset[pos])
@@ -213,9 +216,9 @@ export class CustomFzf {
     }
     getFinder(input) {
         // find suitable finder to search
-        for (let [k, _] of this.finder_map) {
+        for (let [k, finder] of this.finder_map) {
             if (input.includes(k)) {
-                return this.finder_map.get(k);
+                return finder;
             }
         }
         return this.default_finder
@@ -227,7 +230,7 @@ export class CustomFzf {
         let finder = this.getFinder(input);
         let terms = BuildTerms(input)
         if (terms.length == 0) {
-            return
+            return []
         }
         let entries = this.default_entries
         for (let entry of entries) {
@@ -272,8 +275,8 @@ export class CustomFzf {
     find(value) {
         let terms = BuildTerms(value)
         let entries = this.extendedFind(value);
-        if (!entries) {
-            console.log("Nothing found in extendedFind()")
+        if (!entries || entries.length === 0) {
+            return [];
         }
 
         let itemList = ToItemList(entries);
@@ -314,7 +317,7 @@ export class CustomFzf {
             if (a.score != b.score) {
                 return b.score - a.score
             }
-            if (a.score != b.basic_score) {
+            if (a.basic_score != b.basic_score) {
                 return b.basic_score - a.basic_score
             }
             if (a.item.normalized.length != b.item.normalized.length) {
@@ -359,16 +362,7 @@ export function FzfAmqAwesomplete(input, o, scrollable) {
         var element = document.createElement(tag);
         for (var i in o) {
             var val = o[i];
-            if (i === "inside") {
-                $(val).appendChild(element);
-            } else if (i === "around") {
-                var ref = $(val);
-                ref.parentNode.insertBefore(element, ref);
-                element.appendChild(ref);
-                if (ref.getAttribute("autofocus") != null) {
-                    ref.focus();
-                }
-            } else if (i in element) {
+            if (i in element) {
                 element[i] = val;
             } else {
                 element.setAttribute(i, val);
@@ -437,19 +431,16 @@ export function FzfEvaluate() {
 
     // fill the suggestions
     let fzf_suggestions = [];
-    for (let i in entries) {
-        if (i >= this.maxItems) {
-            break;
-        }
+    for (let i = 0; i < entries.length && i < this.maxItems; ++i) {
         let entry = entries[i];
         let positions = entry.positions;
         let name = entry.item.name;
         let label = ""
-        for (let i = 0; i < name.length; ++i) {
-            if (positions.has(i)) {
-                label += "<mark>" + name[i] + "</mark>";
+        for (let j = 0; j < name.length; ++j) {
+            if (positions.has(j)) {
+                label += "<mark>" + name[j] + "</mark>";
             } else {
-                label += name[i];
+                label += name[j];
             }
         }
         let norm_score = entry.getNormScore(normalizedValue);
