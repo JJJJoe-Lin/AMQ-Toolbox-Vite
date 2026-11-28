@@ -11,8 +11,7 @@
     "isolatedModules": true,
     "esModuleInterop": true,
     "noEmit": true,
-    "skipLibCheck": true,
-    "allowJs": true,
+    "skipLibCheck": true
   },
   "include": ["src"]
 }

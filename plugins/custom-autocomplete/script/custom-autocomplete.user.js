@@ -14,7 +14,7 @@
 // ==/UserScript==
 
 (function() {
-	// \0./main-CrRNEEPh.js
+	// \0./main-zo-TXuAt.js
 	var Container = class {
 		self;
 		name;
@@ -1668,7 +1668,7 @@
 			this.find = this.finder.find.bind(this.finder);
 		}
 	};
-	function NormalizeName(name, camelize = false) {
+	function NormalizeName(name) {
 		const rules = [
 			{
 				input: "ä@âàáạåæā",
@@ -1723,52 +1723,41 @@
 				output: " "
 			}
 		];
-		let rule_map = /* @__PURE__ */ new Map();
-		for (let rule of rules) for (let c of rule.input) rule_map.set(c, rule.output);
+		const rule_map = /* @__PURE__ */ new Map();
+		for (const rule of rules) for (const c of rule.input) rule_map.set(c, rule.output);
 		let ret = "";
 		name.split("").forEach((c) => {
 			ret += rule_map.get(c) ?? c;
 		});
-		if (camelize) ret = ret.replace(/(:?^\w|[A-Z]|\b\w)/g, (word) => word.toUpperCase());
 		return ret.replace(/\s\s+/g, " ");
 	}
-	var InvalidAbbrRegex = /[^A-Z0-9:-]/;
-	function Abbreviate(name) {
-		if (name.length == 0) return ["", []];
-		let abbr = name[0], abbr_offset = [0];
-		for (let i = 1; i < name.length; ++i) {
-			let current = name[i];
-			let previous = name[i - 1];
-			let next = name[i + 1] || "";
-			if (InvalidAbbrRegex.test(current)) continue;
-			if (current == ":" && next != " ") continue;
-			if (current == "-" && previous != " " && next != " ") continue;
-			abbr += current;
-			abbr_offset.push(i);
-		}
-		return [abbr, abbr_offset];
-	}
 	function ToItemList(fzf_entries) {
-		let items = [];
-		for (let entry of fzf_entries) items.push(entry.item);
+		const items = [];
+		for (const entry of fzf_entries) items.push(entry.item);
 		return items;
 	}
 	function BuildTerms(input) {
 		input = input.trim();
 		if (input.length === 0) return [];
 		input = input.replace(/\\ /g, "	");
-		let terms = input.split(/ +/);
+		const terms = input.split(/ +/);
 		for (let i = 0; i < terms.length; ++i) terms[i] = terms[i].replace(/\t/g, " ");
 		return terms;
 	}
 	var FinderResult = class {
+		item;
+		positions;
+		start;
+		end;
+		matched;
+		score;
+		basic_score;
 		constructor(item) {
 			this.item = item;
 			this.positions = /* @__PURE__ */ new Set();
 			this.start = item.name.length;
 			this.end = 0;
 			this.matched = 0;
-			this.abbr_score = 0;
 			this.score = 0;
 			this.basic_score = 0;
 		}
@@ -1777,7 +1766,6 @@
 			this.start = this.item.name.length;
 			this.end = 0;
 			this.matched = 0;
-			this.abbr_score = 0;
 			this.score = 0;
 			this.basic_score = 0;
 		}
@@ -1788,24 +1776,12 @@
 			this.score += result.score;
 			if (result.score > 0) this.matched += 1;
 		}
-		setAbbrResult(result) {
-			this.abbr_score = result.score;
-			this.positions.clear();
-			for (const pos of result.positions) {
-				if (!(pos in this.item.abbr_offset)) {
-					console.log(`${pos} is not in ${this.item.abbr_offset}`);
-					continue;
-				}
-				this.positions.add(this.item.abbr_offset[pos]);
-			}
-		}
 		getNormScore(value) {
-			let score = this.abbr_score || this.score;
-			return this.#normScore(value, score);
+			return this.#normScore(value, this.score);
 		}
 		#goodScore(terms) {
-			let concat_value = terms.join("");
-			let token_count = terms.length;
+			const concat_value = terms.join("");
+			const token_count = terms.length;
 			const score_match = 16;
 			const bonus_first = 8;
 			const bonus_consecutive = 8;
@@ -1813,24 +1789,29 @@
 			return score_match * len + bonus_consecutive * (len - 1) + bonus_first * (token_count + 1);
 		}
 		#badScore(terms) {
-			let concat_value = terms.join("");
+			const concat_value = terms.join("");
 			const score_match = 16;
 			const score_gap_start = -3;
 			const len = concat_value.length;
 			return score_match * len + score_gap_start * (len - 1);
 		}
 		#normScore(value, score) {
-			let terms = BuildTerms(value);
-			let good_score = this.#goodScore(terms);
-			let bad_score = this.#badScore(terms);
+			const terms = BuildTerms(value);
+			const good_score = this.#goodScore(terms);
+			const bad_score = this.#badScore(terms);
 			return (score - bad_score) / (good_score - bad_score);
 		}
 	};
 	var Finder = class {
+		items;
+		selector;
+		finder_opt;
+		filter_opt;
+		finder;
+		filter;
 		constructor(items) {
 			this.items = items;
 			this.selector = (item) => item.normalized;
-			this.abbr_selector = (item) => item.abbr;
 			this.finder_opt = {
 				casing: "case-insensitive",
 				selector: this.selector,
@@ -1841,13 +1822,8 @@
 				selector: this.selector,
 				sort: false
 			};
-			this.abbr_filter_opt = {
-				selector: this.abbr_selector,
-				sort: false
-			};
 			this.finder = new Fzf(items, this.finder_opt);
 			this.filter = new Fzf(items, this.filter_opt);
-			this.abbr_filter = new Fzf(items, this.abbr_filter_opt);
 		}
 		find(value) {
 			return this.finder.find(value);
@@ -1855,57 +1831,46 @@
 		filt(value) {
 			return this.filter.find(value);
 		}
-		abbr_filt(value) {
-			return this.abbr_filter.find(value);
-		}
 	};
 	var CustomFzf = class {
+		default_finder;
+		finder_map;
+		default_entries;
 		constructor(itemList) {
-			let fzfList = [];
-			for (let [idx, item] of itemList.entries()) {
-				let normalized = NormalizeName(item);
-				const [abbr, abbr_offset] = Abbreviate(NormalizeName(item, true));
+			const fzfList = [];
+			for (const [idx, item] of itemList.entries()) {
+				const normalized = NormalizeName(item);
 				fzfList.push({
 					index: idx,
 					name: item,
-					normalized,
-					abbr,
-					abbr_offset
+					normalized
 				});
 			}
 			this.default_finder = new Finder(fzfList);
 			this.finder_map = /* @__PURE__ */ new Map();
 			const alphabet = [..."qxzjvwfpbycldgkmhutrsnoiea"];
-			for (let a of alphabet) setTimeout(() => {
-				let items = ToItemList(this.default_finder.filt(a));
+			for (const a of alphabet) setTimeout(() => {
+				const items = ToItemList(this.default_finder.filt(a));
 				this.finder_map.set(a, new Finder(items));
 			}, 10);
 			this.default_entries = fzfList.map((item) => new FinderResult(item));
 		}
 		getFinder(input) {
-			for (let [k, finder] of this.finder_map) if (input.includes(k)) return finder;
+			for (const [k, finder] of this.finder_map) if (input.includes(k)) return finder;
 			return this.default_finder;
 		}
 		extendedFind(input, limit = 1e3) {
-			let finder = this.getFinder(input);
-			let terms = BuildTerms(input);
+			const finder = this.getFinder(input);
+			const terms = BuildTerms(input);
 			if (terms.length == 0) return [];
-			let entries = this.default_entries;
-			for (let entry of entries) entry.reset();
-			for (let term of terms) {
-				let term_entries = finder.filt(term);
-				for (let entry of term_entries) entries[entry.item.index].merge(entry);
+			const entries = this.default_entries;
+			for (const entry of entries) entry.reset();
+			for (const term of terms) {
+				const term_entries = finder.filt(term);
+				for (const entry of term_entries) entries[entry.item.index].merge(entry);
 			}
-			let filtered_entries;
-			if (terms.length == 1 && !InvalidAbbrRegex.test(input)) {
-				let abbr_term = input;
-				let abbr_entries = finder.abbr_filt(abbr_term);
-				for (let entry of abbr_entries) entries[entry.item.index].setAbbrResult(entry);
-				filtered_entries = entries.filter((e) => e.abbr_score > 0 || e.matched == terms.length);
-			} else filtered_entries = entries.filter((e) => e.matched == terms.length);
-			filtered_entries.sort(function(a, b) {
-				if (a.abbr_score != b.abbr_score) return b.abbr_score - a.abbr_score;
-				if (a.abbr_score > 0 && a.item.abbr.length != b.item.abbr.length) return a.item.abbr.length - b.item.abbr.length;
+			const filtered_entries = entries.filter((e) => e.matched == terms.length);
+			filtered_entries.sort((a, b) => {
 				if (a.score != b.score) return b.score - a.score;
 				if (a.item.normalized.length != b.item.normalized.length) return a.item.normalized.length - b.item.normalized.length;
 				return a.start - b.start;
@@ -1913,30 +1878,28 @@
 			return filtered_entries.slice(0, limit);
 		}
 		find(value) {
-			let terms = BuildTerms(value);
-			let entries = this.extendedFind(value);
+			const terms = BuildTerms(value);
+			const entries = this.extendedFind(value);
 			if (!entries || entries.length === 0) return [];
-			let basic_fzf = new Fzf(ToItemList(entries), {
+			const basic_fzf = new Fzf(ToItemList(entries), {
 				casing: "case-insensitive",
 				selector: (item) => item.normalized,
 				match: basicMatch,
 				sort: false
 			});
-			let concat_value = terms.join("");
-			let basic_entries = basic_fzf.find(concat_value);
+			const concat_value = terms.join("");
+			const basic_entries = basic_fzf.find(concat_value);
 			let e = 0, b = 0;
 			for (; e < entries.length && b < basic_entries.length; ++e) {
-				let entry = entries[e];
-				let basic_entry = basic_entries[b];
+				const entry = entries[e];
+				const basic_entry = basic_entries[b];
 				if (entry.item.name == basic_entry.item.name) {
 					entry.basic_score = basic_entry.score;
 					b += 1;
 				} else entry.basic_score = 0;
 			}
 			if (b != basic_entries.length) console.log("unmatched basic entires item");
-			entries.sort(function(a, b) {
-				if (a.abbr_score != b.abbr_score) return b.abbr_score - a.abbr_score;
-				if (a.abbr_score > 0 && a.item.abbr.length != b.item.abbr.length) return a.item.abbr.length - b.item.abbr.length;
+			entries.sort((a, b) => {
 				if (a.score != b.score) return b.score - a.score;
 				if (a.basic_score != b.basic_score) return b.basic_score - a.basic_score;
 				if (a.item.normalized.length != b.item.normalized.length) return a.item.normalized.length - b.item.normalized.length;
@@ -1959,18 +1922,18 @@
 		this.currentQuery = "";
 		this.$ul = $(this.ul);
 		if (scrollable) {
-			let $input = $(input);
-			let $awesompleteList = $input.parent().find("ul");
+			const $input = $(input);
+			const $awesompleteList = $input.parent().find("ul");
 			$awesompleteList.perfectScrollbar({ suppressScrollX: true });
 			$input.on("awesomplete-open", () => {
 				$awesompleteList.perfectScrollbar("update");
 				$awesompleteList[0].scrollTop = 0;
 			});
 		}
-		let create = function(tag, o) {
-			var element = document.createElement(tag);
-			for (var i in o) {
-				var val = o[i];
+		const create = function(tag, attrs) {
+			const element = document.createElement(tag);
+			for (const i in attrs) {
+				const val = attrs[i];
 				if (i in element) element[i] = val;
 				else element.setAttribute(i, val);
 			}
@@ -1990,22 +1953,21 @@
 			this.once_disable_evaluate = false;
 			return;
 		}
-		var me = this;
-		let value = this.input.value;
+		const me = this;
+		const value = this.input.value;
 		if (value.length < this.minChars) {
 			this.close({ reason: "nomatches" });
 			this.status.textContent = "No results found";
 			return;
 		}
 		this.searchId++;
-		this.searchId;
 		$("#qpAnswerInputLoadingContainer").removeClass("hide");
 		this.index = -1;
 		this.$ul.children("li").remove();
-		let handlePassedSuggestions = function(me) {
+		const handlePassedSuggestions = (me) => {
 			this.suggestions = this.suggestions.slice(0, this.maxItems);
 			for (let i = this.suggestions.length - 1; i >= 0; i--) {
-				let suggestion = this.suggestions[i].label;
+				const suggestion = this.suggestions[i].label;
 				me.ul.insertBefore(me.item(suggestion, i), me.ul.firstChild);
 			}
 			if (this.ul.children.length === 0) {
@@ -2016,25 +1978,25 @@
 				this.status.textContent = this.ul.children.length + " results found";
 			}
 			$("#qpAnswerInputLoadingContainer").addClass("hide");
-		}.bind(this);
-		let normalizedValue = NormalizeName(value);
-		let startTime = Date.now();
-		let entries = this.customFzf.find(normalizedValue);
-		let timeTaken = Date.now() - startTime;
+		};
+		const normalizedValue = NormalizeName(value);
+		const startTime = Date.now();
+		const entries = this.customFzf.find(normalizedValue);
+		const timeTaken = Date.now() - startTime;
 		if (timeTaken > 100) console.log("fzf search took long time:", timeTaken, "ms");
-		let fzf_suggestions = [];
+		const fzf_suggestions = [];
 		for (let i = 0; i < entries.length && i < this.maxItems; ++i) {
-			let entry = entries[i];
-			let positions = entry.positions;
-			let name = entry.item.name;
+			const entry = entries[i];
+			const positions = entry.positions;
+			const name = entry.item.name;
 			let label = "";
 			for (let j = 0; j < name.length; ++j) if (positions.has(j)) label += "<mark>" + name[j] + "</mark>";
 			else label += name[j];
 			let norm_score = entry.getNormScore(normalizedValue);
 			norm_score = Math.min(1, norm_score);
 			norm_score = Math.max(0, norm_score);
-			let html = "<span style=\"color:hsl(" + 120 * (norm_score * norm_score) + ", 60%, 80%);\">" + label + "</span>";
-			let suggestion = new Suggestion([html, name]);
+			const html = "<span style=\"color:hsl(" + 120 * (norm_score * norm_score) + ", 60%, 80%);\">" + label + "</span>";
+			const suggestion = new Suggestion([html, name]);
 			fzf_suggestions.push(suggestion);
 		}
 		this.suggestions = fzf_suggestions;

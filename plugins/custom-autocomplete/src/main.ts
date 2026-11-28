@@ -75,7 +75,7 @@ class CustomAutocomplete implements IPlugin {
         }));
 
         // setup FZF Awesomeplete
-        this._FZFAwesomeplete = FzfAmqAwesomplete;
+        this._FZFAwesomeplete = FzfAmqAwesomplete as unknown as AmqAwesomepleteConstructor;
         this._FZFAwesomeplete.prototype = Object.create(AmqAwesomeplete.prototype);
         this._FZFAwesomeplete.prototype.constructor = FzfAmqAwesomplete;
         this._FZFAwesomeplete.prototype.evaluate = FzfEvaluate;

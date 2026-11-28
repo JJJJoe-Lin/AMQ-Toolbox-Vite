@@ -4,7 +4,7 @@ import {
     CustomFzf,
     FzfAmqAwesomplete,
     FzfEvaluate,
-} from '../src/FZF_AmqAwesomeplete.js';
+} from '../src/FZF_AmqAwesomeplete.ts';
 
 const SAMPLE_TITLES = [
     'Sword Art Online',
