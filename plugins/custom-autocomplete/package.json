@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "test": "node --test"
+    "test": "node --import ./test/resolve-ts.mjs --test test/*.test.js"
   },
   "devDependencies": {
     "@types/jquery": "^3.5.14",

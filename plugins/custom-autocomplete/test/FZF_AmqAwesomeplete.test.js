@@ -1,7 +1,7 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { CustomFzf } from '../src/fzf.ts';
 import {
-    CustomFzf,
     FzfAmqAwesomplete,
     FzfEvaluate,
 } from '../src/FZF_AmqAwesomeplete.ts';

@@ -6,8 +6,8 @@ import {
     onStartPageLoaded,
     registerPlugin
 } from 'amq-toolbox';
+import { CustomFzf } from './fzf';
 import {
-    CustomFzf,
     FzfAmqAwesomplete,
     FzfEvaluate
 } from './FZF_AmqAwesomeplete';

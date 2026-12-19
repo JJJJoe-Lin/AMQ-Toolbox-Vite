@@ -14,7 +14,7 @@
 // ==/UserScript==
 
 (function() {
-	// \0./main-DUU4In4q.js
+	// \0./main-CSKHXtb_.js
 	var Container = class {
 		self;
 		name;
@@ -1743,26 +1743,6 @@
 	function NormalizeName(name) {
 		return NormalizeNameWithMap(name).normalized;
 	}
-	function EscapeHtml(str) {
-		return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-	}
-	function HighlightName(name, positions) {
-		let label = "";
-		let inMark = false;
-		for (let j = 0; j < name.length; ++j) {
-			const matched = positions.has(j);
-			if (matched && !inMark) {
-				label += "<mark>";
-				inMark = true;
-			} else if (!matched && inMark) {
-				label += "</mark>";
-				inMark = false;
-			}
-			label += EscapeHtml(name[j]);
-		}
-		if (inMark) label += "</mark>";
-		return label;
-	}
 	function ToItemList(fzf_entries) {
 		const items = [];
 		for (const entry of fzf_entries) items.push(entry.item);
@@ -1966,6 +1946,26 @@
 			return entries;
 		}
 	};
+	function EscapeHtml(str) {
+		return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+	}
+	function HighlightName(name, positions) {
+		let label = "";
+		let inMark = false;
+		for (let j = 0; j < name.length; ++j) {
+			const matched = positions.has(j);
+			if (matched && !inMark) {
+				label += "<mark>";
+				inMark = true;
+			} else if (!matched && inMark) {
+				label += "</mark>";
+				inMark = false;
+			}
+			label += EscapeHtml(name[j]);
+		}
+		if (inMark) label += "</mark>";
+		return label;
+	}
 	function FzfAmqAwesomplete(input, o, scrollable) {
 		console.log("AmqAwesomeplete init");
 		o.autoFirst = true;
