@@ -246,17 +246,42 @@ describe('CustomFzf', () => {
     });
 
     describe('pre-filtered finder_map', () => {
-        it('populates finder_map asynchronously and returns consistent results', async () => {
+        it('populates finder_map asynchronously, matches uppercase queries, and returns consistent results', async () => {
             const fzf = new CustomFzf(SAMPLE_TITLES);
             const before = fzf.find('sword').map((e) => e.item.name);
 
-            await new Promise((resolve) => setTimeout(resolve, 40));
+            const deadline = Date.now() + 1000;
+            while (fzf.finder_map.size < 26 && Date.now() < deadline) {
+                await new Promise((resolve) => setTimeout(resolve, 10));
+            }
 
             assert.equal(fzf.finder_map.size, 26);
             assert.notEqual(fzf.getFinder('sword'), fzf.default_finder);
+            assert.equal(fzf.getFinder('SWORD'), fzf.getFinder('sword'));
 
             const after = fzf.find('sword').map((e) => e.item.name);
             assert.deepEqual(after, before);
+        });
+
+        it('stops background indexing when dispose() is called', async () => {
+            const fzf = new CustomFzf(SAMPLE_TITLES);
+            fzf.dispose();
+            const sizeAfterDispose = fzf.finder_map.size;
+
+            await new Promise((resolve) => setTimeout(resolve, 30));
+            assert.equal(fzf.finder_map.size, sizeAfterDispose);
+            assert.equal(sizeAfterDispose, 0);
+        });
+    });
+
+    describe('highlight position mapping', () => {
+        it('maps match positions back to original indices when multiple spaces collapse', () => {
+            // "Yu☆☆Gi☆Oh!" -> normalized "Yu Gi Oh!" (two stars collapsed to one space)
+            // Original indices: Y(0) u(1) ☆(2) ☆(3) G(4) i(5) ☆(6) O(7) h(8) !(9)
+            const fzf = new CustomFzf(['Yu☆☆Gi☆Oh!']);
+            const res = fzf.find('gi');
+            assert.equal(res.length, 1);
+            assert.deepEqual([...res[0].positions].sort((a, b) => a - b), [4, 5]);
         });
     });
 
@@ -577,5 +602,54 @@ describe('FzfAmqAwesomplete and FzfEvaluate', () => {
         instance.evaluate();
         assert.equal(instance.searchId, 1);
         assert.equal(instance.opened, 1);
+    });
+
+    it('merges adjacent <mark> tags and escapes HTML special characters in titles', () => {
+        const { FzfCtor } = createAwesompleteSubclass();
+        const input = { value: 'inf', _ul: createMockElement('ul') };
+        const instance = new FzfCtor(
+            input,
+            { list: ['<Infinite Dendrogram>', 'Love & Lies'], minChars: 1, maxItems: 5 },
+            false
+        );
+
+        instance.evaluate();
+
+        assert.equal(instance.suggestions.length, 1);
+        assert.equal(instance.suggestions[0].value, '<Infinite Dendrogram>');
+        assert.ok(instance.suggestions[0].label.includes('&lt;<mark>Inf</mark>inite Dendrogram&gt;'));
+        assert.ok(!instance.suggestions[0].label.includes('<Infinite'));
+
+        // Also verify '&' escaping
+        input.value = 'love';
+        instance.evaluate();
+        assert.equal(instance.suggestions[0].value, 'Love & Lies');
+        assert.ok(instance.suggestions[0].label.includes('<mark>Love</mark> &amp; Lies'));
+    });
+
+    it('highlights original characters accurately when consecutive symbols collapse', () => {
+        const { FzfCtor } = createAwesompleteSubclass();
+        const input = { value: 'gi', _ul: createMockElement('ul') };
+        const instance = new FzfCtor(
+            input,
+            { list: ['Yu☆☆Gi☆Oh!'], minChars: 1, maxItems: 5 },
+            false
+        );
+
+        instance.evaluate();
+
+        assert.equal(instance.suggestions.length, 1);
+        assert.ok(instance.suggestions[0].label.includes('Yu☆☆<mark>Gi</mark>☆Oh!'));
+    });
+
+    it('escapes regex metacharacters in fallback o.filter without throwing', () => {
+        const { FzfCtor } = createAwesompleteSubclass();
+        const input = { value: '', _ul: createMockElement('ul') };
+        const options = { list: ['Fate/stay [UBW] (TV)'], minChars: 1, maxItems: 5 };
+        new FzfCtor(input, options, false);
+
+        assert.equal(options.filter('Fate/stay [UBW] (TV)', '[UBW]'), true);
+        assert.equal(options.filter('Fate/stay [UBW] (TV)', '(TV)'), true);
+        assert.equal(options.filter('Fate/stay [UBW] (TV)', '[missing]'), false);
     });
 });

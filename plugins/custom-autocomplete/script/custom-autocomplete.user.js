@@ -14,7 +14,7 @@
 // ==/UserScript==
 
 (function() {
-	// \0./main-zo-TXuAt.js
+	// \0./main-DUU4In4q.js
 	var Container = class {
 		self;
 		name;
@@ -1656,80 +1656,112 @@
 		if (Number.isFinite(opts.limit)) result.splice(opts.limit);
 		return result;
 	}
-	function byLengthAsc(a, b, selector) {
-		return selector(a.item).length - selector(b.item).length;
-	}
-	function byStartAsc(a, b) {
-		return a.start - b.start;
-	}
 	var Fzf = class {
 		constructor(list, ...optionsTuple) {
 			this.finder = new SyncFinder(list, ...optionsTuple);
 			this.find = this.finder.find.bind(this.finder);
 		}
 	};
-	function NormalizeName(name) {
-		const rules = [
-			{
-				input: "ä@âàáạåæā",
-				output: "a"
-			},
-			{
-				input: "ß",
-				output: "b"
-			},
-			{
-				input: "č",
-				output: "c"
-			},
-			{
-				input: "éêëèæē",
-				output: "e"
-			},
-			{
-				input: "í",
-				output: "i"
-			},
-			{
-				input: "ñ",
-				output: "n"
-			},
-			{
-				input: "ōóòöôøΦ",
-				output: "o"
-			},
-			{
-				input: "uūûúùüǖ",
-				output: "u"
-			},
-			{
-				input: "×",
-				output: "x"
-			},
-			{
-				input: "²",
-				output: "2"
-			},
-			{
-				input: "³",
-				output: "3"
-			},
-			{
-				input: "’",
-				output: "'"
-			},
-			{
-				input: "★☆·♥∽・〜†♪→␣",
-				output: " "
+	var NORMALIZE_RULES = [
+		{
+			input: "ä@âàáạåā",
+			output: "a"
+		},
+		{
+			input: "ß",
+			output: "b"
+		},
+		{
+			input: "č",
+			output: "c"
+		},
+		{
+			input: "éêëèæē",
+			output: "e"
+		},
+		{
+			input: "í",
+			output: "i"
+		},
+		{
+			input: "ñ",
+			output: "n"
+		},
+		{
+			input: "ōóòöôøΦ",
+			output: "o"
+		},
+		{
+			input: "ūûúùüǖ",
+			output: "u"
+		},
+		{
+			input: "×",
+			output: "x"
+		},
+		{
+			input: "²",
+			output: "2"
+		},
+		{
+			input: "³",
+			output: "3"
+		},
+		{
+			input: "’",
+			output: "'"
+		},
+		{
+			input: "★☆·♥∽・〜†♪→␣",
+			output: " "
+		}
+	];
+	var RULE_MAP = /* @__PURE__ */ new Map();
+	for (const rule of NORMALIZE_RULES) for (const c of rule.input) RULE_MAP.set(c, rule.output);
+	function NormalizeNameWithMap(name) {
+		let normalized = "";
+		const indexMap = [];
+		let prevWasSpace = false;
+		for (let i = 0; i < name.length; ++i) {
+			const mapped = RULE_MAP.get(name[i]) ?? name[i];
+			if (/\s/.test(mapped)) {
+				if (prevWasSpace) continue;
+				normalized += " ";
+				indexMap.push(i);
+				prevWasSpace = true;
+			} else {
+				normalized += mapped;
+				indexMap.push(i);
+				prevWasSpace = false;
 			}
-		];
-		const rule_map = /* @__PURE__ */ new Map();
-		for (const rule of rules) for (const c of rule.input) rule_map.set(c, rule.output);
-		let ret = "";
-		name.split("").forEach((c) => {
-			ret += rule_map.get(c) ?? c;
-		});
-		return ret.replace(/\s\s+/g, " ");
+		}
+		return {
+			normalized,
+			indexMap: normalized.length === name.length ? null : indexMap
+		};
+	}
+	function NormalizeName(name) {
+		return NormalizeNameWithMap(name).normalized;
+	}
+	function EscapeHtml(str) {
+		return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+	}
+	function HighlightName(name, positions) {
+		let label = "";
+		let inMark = false;
+		for (let j = 0; j < name.length; ++j) {
+			const matched = positions.has(j);
+			if (matched && !inMark) {
+				label += "<mark>";
+				inMark = true;
+			} else if (!matched && inMark) {
+				label += "</mark>";
+				inMark = false;
+			}
+			label += EscapeHtml(name[j]);
+		}
+		if (inMark) label += "</mark>";
+		return label;
 	}
 	function ToItemList(fzf_entries) {
 		const items = [];
@@ -1752,6 +1784,7 @@
 		matched;
 		score;
 		basic_score;
+		touched;
 		constructor(item) {
 			this.item = item;
 			this.positions = /* @__PURE__ */ new Set();
@@ -1760,6 +1793,7 @@
 			this.matched = 0;
 			this.score = 0;
 			this.basic_score = 0;
+			this.touched = false;
 		}
 		reset() {
 			this.positions.clear();
@@ -1768,9 +1802,11 @@
 			this.matched = 0;
 			this.score = 0;
 			this.basic_score = 0;
+			this.touched = false;
 		}
 		merge(result) {
-			for (const pos of result.positions) this.positions.add(pos);
+			const indexMap = this.item.indexMap;
+			for (const pos of result.positions) this.positions.add(indexMap ? indexMap[pos] ?? pos : pos);
 			this.start = this.start < result.start ? this.start : result.start;
 			this.end = this.end > result.end ? this.end : result.end;
 			this.score += result.score;
@@ -1805,28 +1841,17 @@
 	var Finder = class {
 		items;
 		selector;
-		finder_opt;
 		filter_opt;
-		finder;
 		filter;
 		constructor(items) {
 			this.items = items;
 			this.selector = (item) => item.normalized;
-			this.finder_opt = {
-				casing: "case-insensitive",
-				selector: this.selector,
-				tiebreakers: [byLengthAsc, byStartAsc]
-			};
 			this.filter_opt = {
 				casing: "case-insensitive",
 				selector: this.selector,
 				sort: false
 			};
-			this.finder = new Fzf(items, this.finder_opt);
 			this.filter = new Fzf(items, this.filter_opt);
-		}
-		find(value) {
-			return this.finder.find(value);
 		}
 		filt(value) {
 			return this.filter.find(value);
@@ -1836,27 +1861,48 @@
 		default_finder;
 		finder_map;
 		default_entries;
+		_dirty = [];
+		_indexTimer = null;
+		_disposed = false;
 		constructor(itemList) {
 			const fzfList = [];
 			for (const [idx, item] of itemList.entries()) {
-				const normalized = NormalizeName(item);
+				const { normalized, indexMap } = NormalizeNameWithMap(item);
 				fzfList.push({
 					index: idx,
 					name: item,
-					normalized
+					normalized,
+					indexMap
 				});
 			}
 			this.default_finder = new Finder(fzfList);
 			this.finder_map = /* @__PURE__ */ new Map();
 			const alphabet = [..."qxzjvwfpbycldgkmhutrsnoiea"];
-			for (const a of alphabet) setTimeout(() => {
+			let nextIdx = 0;
+			const buildNext = () => {
+				if (this._disposed || nextIdx >= alphabet.length) {
+					this._indexTimer = null;
+					return;
+				}
+				const a = alphabet[nextIdx++];
 				const items = ToItemList(this.default_finder.filt(a));
 				this.finder_map.set(a, new Finder(items));
-			}, 10);
+				if (nextIdx < alphabet.length) this._indexTimer = setTimeout(buildNext, 0);
+				else this._indexTimer = null;
+			};
+			this._indexTimer = setTimeout(buildNext, 0);
 			this.default_entries = fzfList.map((item) => new FinderResult(item));
 		}
+		dispose() {
+			this._disposed = true;
+			if (this._indexTimer !== null) {
+				clearTimeout(this._indexTimer);
+				this._indexTimer = null;
+			}
+		}
 		getFinder(input) {
-			for (const [k, finder] of this.finder_map) if (input.includes(k)) return finder;
+			const lowerInput = input.toLowerCase();
+			for (const [k, finder] of this.finder_map) if (lowerInput.includes(k)) return finder;
 			return this.default_finder;
 		}
 		extendedFind(input, limit = 1e3) {
@@ -1864,12 +1910,20 @@
 			const terms = BuildTerms(input);
 			if (terms.length == 0) return [];
 			const entries = this.default_entries;
-			for (const entry of entries) entry.reset();
+			for (const entry of this._dirty) entry.reset();
+			this._dirty.length = 0;
 			for (const term of terms) {
 				const term_entries = finder.filt(term);
-				for (const entry of term_entries) entries[entry.item.index].merge(entry);
+				for (const entry of term_entries) {
+					const target = entries[entry.item.index];
+					if (!target.touched) {
+						target.touched = true;
+						this._dirty.push(target);
+					}
+					target.merge(entry);
+				}
 			}
-			const filtered_entries = entries.filter((e) => e.matched == terms.length);
+			const filtered_entries = this._dirty.filter((e) => e.matched == terms.length);
 			filtered_entries.sort((a, b) => {
 				if (a.score != b.score) return b.score - a.score;
 				if (a.item.normalized.length != b.item.normalized.length) return a.item.normalized.length - b.item.normalized.length;
@@ -1881,6 +1935,10 @@
 			const terms = BuildTerms(value);
 			const entries = this.extendedFind(value);
 			if (!entries || entries.length === 0) return [];
+			if (terms.length === 1) {
+				for (const entry of entries) entry.basic_score = entry.score;
+				return entries;
+			}
 			const basic_fzf = new Fzf(ToItemList(entries), {
 				casing: "case-insensitive",
 				selector: (item) => item.normalized,
@@ -1898,7 +1956,7 @@
 					b += 1;
 				} else entry.basic_score = 0;
 			}
-			if (b != basic_entries.length) console.log("unmatched basic entires item");
+			if (b != basic_entries.length) console.log("unmatched basic entries item");
 			entries.sort((a, b) => {
 				if (a.score != b.score) return b.score - a.score;
 				if (a.basic_score != b.basic_score) return b.basic_score - a.basic_score;
@@ -1912,7 +1970,8 @@
 		console.log("AmqAwesomeplete init");
 		o.autoFirst = true;
 		o.filter = (text, input) => {
-			return RegExp(input.trim(), "i").test(text);
+			const escaped = input.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+			return RegExp(escaped, "i").test(text);
 		};
 		Awesomplete.call(this, input, o);
 		this.searchId = 0;
@@ -1987,11 +2046,8 @@
 		const fzf_suggestions = [];
 		for (let i = 0; i < entries.length && i < this.maxItems; ++i) {
 			const entry = entries[i];
-			const positions = entry.positions;
 			const name = entry.item.name;
-			let label = "";
-			for (let j = 0; j < name.length; ++j) if (positions.has(j)) label += "<mark>" + name[j] + "</mark>";
-			else label += name[j];
+			const label = HighlightName(name, entry.positions);
 			let norm_score = entry.getNormScore(normalizedValue);
 			norm_score = Math.min(1, norm_score);
 			norm_score = Math.max(0, norm_score);
@@ -2016,7 +2072,7 @@
 			this.options = new Options({ title: this.name });
 			this.options.push(new CheckboxOption({
 				name: "autoFirst",
-				inputId: "amqtbCustomAutocmpleteAutoFirst",
+				inputId: "amqtbCustomAutocompleteAutoFirst",
 				label: "Auto select the first matched answer",
 				offset: 0,
 				saveIn: "Script",
@@ -2024,7 +2080,7 @@
 			}));
 			this.options.push(new CheckboxOption({
 				name: "redo",
-				inputId: "amqtbCustomAutocmpleteRedo",
+				inputId: "amqtbCustomAutocompleteRedo",
 				label: "Can redo after select a answer",
 				offset: 0,
 				saveIn: "Script",
@@ -2033,7 +2089,7 @@
 			}));
 			this.options.push(new RadioOption({
 				name: "matchMethod",
-				inputId: "amqtbDownloaderAutoDlMediaType",
+				inputId: "amqtbCustomAutocompleteMatchMethod",
 				label: "Match Algorithm",
 				saveIn: "Script",
 				offset: 0,
@@ -2108,6 +2164,7 @@
 		}
 		getCustomFzf(list) {
 			if (!this._cachedFzf || this._cachedList !== list || this._cachedListLength !== list.length) {
+				this._cachedFzf?.dispose();
 				this._cachedList = list;
 				this._cachedListLength = list.length;
 				this._cachedFzf = new CustomFzf(list);

@@ -29,7 +29,7 @@ class CustomAutocomplete implements IPlugin {
     private _FZFAwesomeplete: AmqAwesomepleteConstructor;
     private _originCreateNewInstance: ($input: any) => void;
     private _customCreateNewInstance: ($input: any) => void;
-    private _cachedList: any[] | null = null;
+    private _cachedList: string[] | null = null;
     private _cachedListLength = -1;
     private _cachedFzf: CustomFzf | null = null;
     
@@ -40,7 +40,7 @@ class CustomAutocomplete implements IPlugin {
         });
         this.options.push(new CheckboxOption({
             name: 'autoFirst',
-            inputId: 'amqtbCustomAutocmpleteAutoFirst',
+            inputId: 'amqtbCustomAutocompleteAutoFirst',
             label: 'Auto select the first matched answer',
             offset: 0,
             saveIn: 'Script',
@@ -48,7 +48,7 @@ class CustomAutocomplete implements IPlugin {
         }));
         this.options.push(new CheckboxOption({
             name: 'redo',
-            inputId: 'amqtbCustomAutocmpleteRedo',
+            inputId: 'amqtbCustomAutocompleteRedo',
             label: 'Can redo after select a answer',
             offset: 0,
             saveIn: 'Script',
@@ -57,7 +57,7 @@ class CustomAutocomplete implements IPlugin {
         }));
         this.options.push(new RadioOption<MatchMethod>({
             name: 'matchMethod',
-            inputId: 'amqtbDownloaderAutoDlMediaType',
+            inputId: 'amqtbCustomAutocompleteMatchMethod',
             label: 'Match Algorithm',
             saveIn: 'Script',
             offset: 0,
@@ -151,8 +151,9 @@ class CustomAutocomplete implements IPlugin {
     enabled(): boolean {
         return this._enabled;
     }
-    private getCustomFzf(list: any[]): CustomFzf {
+    private getCustomFzf(list: string[]): CustomFzf {
         if (!this._cachedFzf || this._cachedList !== list || this._cachedListLength !== list.length) {
+            this._cachedFzf?.dispose();
             this._cachedList = list;
             this._cachedListLength = list.length;
             this._cachedFzf = new CustomFzf(list);
