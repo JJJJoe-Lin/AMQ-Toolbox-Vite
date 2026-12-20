@@ -45,10 +45,12 @@ export interface FzfAmqAwesompleteInstance {
     currentQuery: string;
     suggestions: AwesompleteSuggestion[];
     once_disable_evaluate?: boolean;
+    _onAwesompleteOpen?: () => void;
     item: (text: string, item_id: number) => HTMLLIElement;
     open: () => void;
     close: (reason?: { reason: string }) => void;
     evaluate: () => void;
+    destroy?: () => void;
     replace?: (suggestion: AwesompleteSuggestion) => void;
 }
 
@@ -110,10 +112,12 @@ export function FzfAmqAwesomplete(
             suppressScrollX: true,
         });
 
-        $input.on('awesomplete-open', () => {
+        const onOpen = () => {
             $awesompleteList.perfectScrollbar('update');
             $awesompleteList[0].scrollTop = 0;
-        });
+        };
+        this._onAwesompleteOpen = onOpen;
+        $input.on('awesomplete-open', onOpen);
     }
 
     const create = function <K extends keyof HTMLElementTagNameMap>(
@@ -205,4 +209,11 @@ export function FzfEvaluate(this: FzfAmqAwesompleteInstance): void {
     }
     this.suggestions = fzf_suggestions;
     handlePassedSuggestions(me);
+}
+
+export function cleanupFzfAwesompleteListeners(instance: FzfAmqAwesompleteInstance): void {
+    if (instance._onAwesompleteOpen) {
+        $(instance.input).off('awesomplete-open', instance._onAwesompleteOpen);
+        instance._onAwesompleteOpen = undefined;
+    }
 }

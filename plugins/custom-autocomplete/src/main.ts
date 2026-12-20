@@ -9,7 +9,8 @@ import {
 import { CustomFzf } from './fzf';
 import {
     FzfAmqAwesomplete,
-    FzfEvaluate
+    FzfEvaluate,
+    cleanupFzfAwesompleteListeners,
 } from './FZF_AmqAwesomeplete';
 
 // Fake AMQ object type define
@@ -27,8 +28,9 @@ class CustomAutocomplete implements IPlugin {
     public options;
     private _enabled = false;
     private _FZFAwesomeplete: AmqAwesomepleteConstructor;
-    private _originCreateNewInstance: ($input: any) => void;
-    private _customCreateNewInstance: ($input: any) => void;
+    private _originEvaluate: (...args: any[]) => any;
+    private _originCreateNewInstance: (...args: any[]) => any;
+    private _customCreateNewInstance: (...args: any[]) => any;
     private _cachedList: string[] | null = null;
     private _cachedListLength = -1;
     private _cachedFzf: CustomFzf | null = null;
@@ -79,27 +81,36 @@ class CustomAutocomplete implements IPlugin {
         this._FZFAwesomeplete.prototype = Object.create(AmqAwesomeplete.prototype);
         this._FZFAwesomeplete.prototype.constructor = FzfAmqAwesomplete;
         this._FZFAwesomeplete.prototype.evaluate = FzfEvaluate;
+        this._FZFAwesomeplete.prototype.destroy = function (this: any) {
+            cleanupFzfAwesompleteListeners(this);
+            if (typeof AmqAwesomeplete.prototype.destroy === 'function') {
+                AmqAwesomeplete.prototype.destroy.call(this);
+            }
+        };
 
-        // backup origin createNewInstance function
+        // backup origin evaluate & createNewInstance functions
+        this._originEvaluate = AmqAwesomeplete.prototype.evaluate;
         this._originCreateNewInstance = autoCompleteController.createNewInstance;
         // setup custom createNewInstance function
-        this._customCreateNewInstance = ($input: any) => {
-            let acc = autoCompleteController;
-            let autoFirst: boolean = this.options.get('autoFirst')!.getValue();
-            let redoOpt: boolean = this.options.get('redo')!.getValue();
-            let matchMethod: MatchMethod = this.options.get('matchMethod')!.getValue();
+        this._customCreateNewInstance = (...args: any[]) => {
+            const acc = autoCompleteController;
+            const $input = args[0];
+            const autoFirst: boolean = this.options.get('autoFirst')!.getValue();
+            const redoOpt: boolean = this.options.get('redo')!.getValue();
+            const matchMethod: MatchMethod = this.options.get('matchMethod')!.getValue();
 
             console.log('[Custom Autocomplete] Do custom createNewInstance()');
             let instance: any;
-            // create new instance
+            let returnValue: any;
+
             if (matchMethod === 'Origin') {
-                instance = new AmqAwesomeplete($input[0],
-                    {
-                        list: acc.list,
-                        minChars: 1,
-                        maxItems: 25
-                    },
-                    true);
+                const prevLen = acc.awesomepleteInstances.length;
+                returnValue = this._originCreateNewInstance.apply(acc, args);
+                instance =
+                    returnValue ??
+                    (acc.awesomepleteInstances.length > prevLen
+                        ? acc.awesomepleteInstances[acc.awesomepleteInstances.length - 1]
+                        : undefined);
             } else if (matchMethod === 'FZF') {
                 instance = new this._FZFAwesomeplete($input[0],
                     {
@@ -109,9 +120,11 @@ class CustomAutocomplete implements IPlugin {
                         customFzf: this.getCustomFzf(acc.list),
                     },
                     true);
+                acc.awesomepleteInstances.push(instance);
+                returnValue = instance;
             }
             if (!instance) {
-                return;
+                return returnValue;
             }
             // setup replace method
             if (redoOpt) {
@@ -120,12 +133,19 @@ class CustomAutocomplete implements IPlugin {
                     (this as any).input.focus();
                     (this as any).input.select();
                     (this as any).once_disable_evaluate = true;
+                    if (typeof (this as any).searchId === 'number') {
+                        (this as any).searchId++;
+                    }
                     document.execCommand('insertText', false, suggestion.value);
+                    // Safety reset in case insertText did not trigger an input event
+                    setTimeout(() => {
+                        (this as any).once_disable_evaluate = false;
+                    }, 0);
                 };
             }
             // setup autoFirst
             instance.autoFirst = autoFirst;
-            acc.awesomepleteInstances.push(instance);
+            return returnValue;
         };
 
         // option callback
@@ -140,11 +160,21 @@ class CustomAutocomplete implements IPlugin {
     }
     enable(): void {
         this._enabled = true;
+        const originEvaluate = this._originEvaluate;
+        // Wrap prototype.evaluate before Awesomplete constructor binds `this.evaluate.bind(this)`
+        AmqAwesomeplete.prototype.evaluate = function (this: any, ...evalArgs: any[]) {
+            if (this.once_disable_evaluate) {
+                this.once_disable_evaluate = false;
+                return;
+            }
+            return originEvaluate.apply(this, evalArgs);
+        };
         autoCompleteController.createNewInstance = this._customCreateNewInstance;
         this.updateAutoComplete();
     }
     disable(): void {
         this._enabled = false;
+        AmqAwesomeplete.prototype.evaluate = this._originEvaluate;
         autoCompleteController.createNewInstance = this._originCreateNewInstance;
         this.updateAutoComplete();
     }

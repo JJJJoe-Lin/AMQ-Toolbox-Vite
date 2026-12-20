@@ -14,7 +14,7 @@
 // ==/UserScript==
 
 (function() {
-	// \0./main-CSKHXtb_.js
+	// \0./main-DgY3BdCk.js
 	var Container = class {
 		self;
 		name;
@@ -1984,10 +1984,12 @@
 			const $input = $(input);
 			const $awesompleteList = $input.parent().find("ul");
 			$awesompleteList.perfectScrollbar({ suppressScrollX: true });
-			$input.on("awesomplete-open", () => {
+			const onOpen = () => {
 				$awesompleteList.perfectScrollbar("update");
 				$awesompleteList[0].scrollTop = 0;
-			});
+			};
+			this._onAwesompleteOpen = onOpen;
+			$input.on("awesomplete-open", onOpen);
 		}
 		const create = function(tag, attrs) {
 			const element = document.createElement(tag);
@@ -2058,11 +2060,18 @@
 		this.suggestions = fzf_suggestions;
 		handlePassedSuggestions(me);
 	}
+	function cleanupFzfAwesompleteListeners(instance) {
+		if (instance._onAwesompleteOpen) {
+			$(instance.input).off("awesomplete-open", instance._onAwesompleteOpen);
+			instance._onAwesompleteOpen = void 0;
+		}
+	}
 	var CustomAutocomplete = class {
 		name = "Custom Autocomplete";
 		options;
 		_enabled = false;
 		_FZFAwesomeplete;
+		_originEvaluate;
 		_originCreateNewInstance;
 		_customCreateNewInstance;
 		_cachedList = null;
@@ -2106,37 +2115,51 @@
 			this._FZFAwesomeplete.prototype = Object.create(AmqAwesomeplete.prototype);
 			this._FZFAwesomeplete.prototype.constructor = FzfAmqAwesomplete;
 			this._FZFAwesomeplete.prototype.evaluate = FzfEvaluate;
+			this._FZFAwesomeplete.prototype.destroy = function() {
+				cleanupFzfAwesompleteListeners(this);
+				if (typeof AmqAwesomeplete.prototype.destroy === "function") AmqAwesomeplete.prototype.destroy.call(this);
+			};
+			this._originEvaluate = AmqAwesomeplete.prototype.evaluate;
 			this._originCreateNewInstance = autoCompleteController.createNewInstance;
-			this._customCreateNewInstance = ($input) => {
-				let acc = autoCompleteController;
-				let autoFirst = this.options.get("autoFirst").getValue();
-				let redoOpt = this.options.get("redo").getValue();
-				let matchMethod = this.options.get("matchMethod").getValue();
+			this._customCreateNewInstance = (...args) => {
+				const acc = autoCompleteController;
+				const $input = args[0];
+				const autoFirst = this.options.get("autoFirst").getValue();
+				const redoOpt = this.options.get("redo").getValue();
+				const matchMethod = this.options.get("matchMethod").getValue();
 				console.log("[Custom Autocomplete] Do custom createNewInstance()");
 				let instance;
-				if (matchMethod === "Origin") instance = new AmqAwesomeplete($input[0], {
-					list: acc.list,
-					minChars: 1,
-					maxItems: 25
-				}, true);
-				else if (matchMethod === "FZF") instance = new this._FZFAwesomeplete($input[0], {
-					list: acc.list,
-					minChars: 1,
-					maxItems: 25,
-					customFzf: this.getCustomFzf(acc.list)
-				}, true);
-				if (!instance) return;
+				let returnValue;
+				if (matchMethod === "Origin") {
+					const prevLen = acc.awesomepleteInstances.length;
+					returnValue = this._originCreateNewInstance.apply(acc, args);
+					instance = returnValue ?? (acc.awesomepleteInstances.length > prevLen ? acc.awesomepleteInstances[acc.awesomepleteInstances.length - 1] : void 0);
+				} else if (matchMethod === "FZF") {
+					instance = new this._FZFAwesomeplete($input[0], {
+						list: acc.list,
+						minChars: 1,
+						maxItems: 25,
+						customFzf: this.getCustomFzf(acc.list)
+					}, true);
+					acc.awesomepleteInstances.push(instance);
+					returnValue = instance;
+				}
+				if (!instance) return returnValue;
 				if (redoOpt) {
 					instance.once_disable_evaluate = false;
 					instance.replace = function(suggestion) {
 						this.input.focus();
 						this.input.select();
 						this.once_disable_evaluate = true;
+						if (typeof this.searchId === "number") this.searchId++;
 						document.execCommand("insertText", false, suggestion.value);
+						setTimeout(() => {
+							this.once_disable_evaluate = false;
+						}, 0);
 					};
 				}
 				instance.autoFirst = autoFirst;
-				acc.awesomepleteInstances.push(instance);
+				return returnValue;
 			};
 			this.options.get("autoFirst").input.on("click", () => {
 				let opt = this.options.get("autoFirst").getValue();
@@ -2151,11 +2174,20 @@
 		}
 		enable() {
 			this._enabled = true;
+			const originEvaluate = this._originEvaluate;
+			AmqAwesomeplete.prototype.evaluate = function(...evalArgs) {
+				if (this.once_disable_evaluate) {
+					this.once_disable_evaluate = false;
+					return;
+				}
+				return originEvaluate.apply(this, evalArgs);
+			};
 			autoCompleteController.createNewInstance = this._customCreateNewInstance;
 			this.updateAutoComplete();
 		}
 		disable() {
 			this._enabled = false;
+			AmqAwesomeplete.prototype.evaluate = this._originEvaluate;
 			autoCompleteController.createNewInstance = this._originCreateNewInstance;
 			this.updateAutoComplete();
 		}

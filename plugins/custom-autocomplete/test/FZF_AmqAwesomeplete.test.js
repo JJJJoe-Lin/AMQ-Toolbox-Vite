@@ -4,6 +4,7 @@ import { CustomFzf } from '../src/fzf.ts';
 import {
     FzfAmqAwesomplete,
     FzfEvaluate,
+    cleanupFzfAwesompleteListeners,
 } from '../src/FZF_AmqAwesomeplete.ts';
 
 const SAMPLE_TITLES = [
@@ -408,6 +409,11 @@ describe('FzfAmqAwesomplete and FzfEvaluate', () => {
                 on(event, cb) {
                     inputListeners.set(event, cb);
                 },
+                off(event, cb) {
+                    if (inputListeners.get(event) === cb) {
+                        inputListeners.delete(event);
+                    }
+                },
             };
         };
     });
@@ -651,5 +657,15 @@ describe('FzfAmqAwesomplete and FzfEvaluate', () => {
         assert.equal(options.filter('Fate/stay [UBW] (TV)', '[UBW]'), true);
         assert.equal(options.filter('Fate/stay [UBW] (TV)', '(TV)'), true);
         assert.equal(options.filter('Fate/stay [UBW] (TV)', '[missing]'), false);
+    });
+
+    it('unbinds awesomplete-open listener via cleanupFzfAwesompleteListeners', () => {
+        const { FzfCtor } = createAwesompleteSubclass();
+        const input = { value: '', _ul: createMockElement('ul') };
+        const instance = new FzfCtor(input, { list: ['Naruto'], minChars: 1, maxItems: 5 }, true);
+
+        assert.ok(inputListeners.has('awesomplete-open'));
+        cleanupFzfAwesompleteListeners(instance);
+        assert.equal(inputListeners.has('awesomplete-open'), false);
     });
 });
