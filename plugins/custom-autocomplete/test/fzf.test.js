@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+    BONUS_AFTER_PREV_END,
+    BONUS_AFTER_PREV_START,
     BONUS_BOUNDARY,
     BONUS_BOUNDARY_DELIMITER,
     BONUS_BOUNDARY_WHITE,
@@ -129,6 +131,55 @@ describe('fzf algo (junegunn/fzf port)', () => {
         assert.equal(viaV2Fallback.end, viaV1.end);
         assert.equal(viaV2Fallback.score, viaV1.score);
         assert.deepEqual([...viaV2Fallback.positions], [...viaV1.positions]);
+    });
+
+    it('applies positional bonuses (after prevStart and after prevEnd) in fuzzyMatchV2 and V1', () => {
+        const input = strToRunes('bfoo afoo bbar');
+        const single = strToRunes('b');
+
+        // Without previous match, single-char 'b' picks earliest word-boundary at index 0
+        const plain = fuzzyMatchV2(false, true, true, input, single, true, slab);
+        assert.equal(plain.start, 0);
+
+        // With previous match [5, 9) ("afoo"), 'b' should NOT early-exit at index 0;
+        // it should pick 'bbar' at index 10 with both positional bonuses.
+        const afterPrev = fuzzyMatchV2(false, true, true, input, single, true, slab, 5, 9);
+        assert.equal(afterPrev.start, 10);
+        assert.equal(afterPrev.end, 11);
+        assert.equal(afterPrev.score, plain.score + BONUS_AFTER_PREV_START + BONUS_AFTER_PREV_END);
+        assert.deepEqual([...afterPrev.positions], [10]);
+
+        // Overlapping forward start (prevStart < pos < prevEnd) receives only BONUS_AFTER_PREV_START
+        const overlapInput = strToRunes('a x b');
+        const overlapBase = fuzzyMatchV2(false, true, true, overlapInput, strToRunes('x'), false, slab);
+        const overlapAfterStart = fuzzyMatchV2(false, true, true, overlapInput, strToRunes('x'), false, slab, 0, 5);
+        assert.equal(overlapAfterStart.score, overlapBase.score + BONUS_AFTER_PREV_START);
+
+        // V1 fallback also applies both positional bonuses
+        const v1Base = fuzzyMatchV1(false, true, true, strToRunes('afoo bfoo'), strToRunes('bfoo'), false);
+        const v1After = fuzzyMatchV1(false, true, true, strToRunes('afoo bfoo'), strToRunes('bfoo'), false, 0, 4);
+        assert.equal(v1After.score, v1Base.score + BONUS_AFTER_PREV_START + BONUS_AFTER_PREV_END);
+    });
+
+    it('ranks in-order multi-term matches higher and highlights in-order occurrences in CustomFzfV2', () => {
+        const fzf = new CustomFzfV2(['bf af', 'afoo bfoo']);
+        const res = fzf.find('a b');
+        assert.equal(res[0].item.name, 'afoo bfoo');
+        assert.equal(res[1].item.name, 'bf af');
+        assert.equal(res[0].score - res[1].score, BONUS_AFTER_PREV_START + BONUS_AFTER_PREV_END);
+
+        // Highlights the 'b' after 'a' in "Bfoo Afoo Bbar"
+        const fzfDup = new CustomFzfV2(['Bfoo Afoo Bbar']);
+        const dupRes = fzfDup.find('a b');
+        assert.deepEqual([...dupRes[0].positions].sort((a, b) => a - b), [5, 10]);
+
+        // 3-term monotonic ordering: A B C > A C B > C B A
+        const fzf3 = new CustomFzfV2(['Cfoo Bfoo Afoo', 'Afoo Cfoo Bfoo', 'Afoo Bfoo Cfoo']);
+        const res3 = fzf3.find('a b c');
+        assert.deepEqual(
+            res3.map((e) => e.item.name),
+            ['Afoo Bfoo Cfoo', 'Afoo Cfoo Bfoo', 'Cfoo Bfoo Afoo']
+        );
     });
 });
 

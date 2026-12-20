@@ -1,4 +1,6 @@
 import {
+    BONUS_AFTER_PREV_END,
+    BONUS_AFTER_PREV_START,
     BONUS_BOUNDARY_WHITE,
     SCORE_GAP_START,
     SCORE_MATCH,
@@ -39,6 +41,8 @@ export class FinderResult implements FzfMatchEntry {
     positions: Set<number>;
     start: number;
     end: number;
+    lastStart: number;
+    lastEnd: number;
     matched: number;
     score: number;
     basic_score: number;
@@ -49,6 +53,8 @@ export class FinderResult implements FzfMatchEntry {
         this.positions = new Set<number>();
         this.start = item.name.length;
         this.end = 0;
+        this.lastStart = -1;
+        this.lastEnd = -1;
         this.matched = 0;
         this.score = 0;
         this.basic_score = 0;
@@ -58,6 +64,8 @@ export class FinderResult implements FzfMatchEntry {
         this.positions.clear();
         this.start = this.item.name.length;
         this.end = 0;
+        this.lastStart = -1;
+        this.lastEnd = -1;
         this.matched = 0;
         this.score = 0;
         this.basic_score = 0;
@@ -72,6 +80,8 @@ export class FinderResult implements FzfMatchEntry {
         }
         this.start = this.start < result.start ? this.start : result.start;
         this.end = this.end > result.end ? this.end : result.end;
+        this.lastStart = result.start;
+        this.lastEnd = result.end;
         this.score += result.score;
         if (result.score > 0) {
             this.matched += 1;
@@ -84,7 +94,8 @@ export class FinderResult implements FzfMatchEntry {
         const concat_value = terms.join('');
         const token_count = terms.length;
         const len = concat_value.length;
-        return SCORE_MATCH * len + BONUS_BOUNDARY_WHITE * (len - 1) + BONUS_BOUNDARY_WHITE * (token_count + 1);
+        const orderBonus = (token_count - 1) * (BONUS_AFTER_PREV_START + BONUS_AFTER_PREV_END);
+        return SCORE_MATCH * len + BONUS_BOUNDARY_WHITE * (len - 1) + BONUS_BOUNDARY_WHITE * (token_count + 1) + orderBonus;
     }
     #badScore(terms: string[]): number {
         const concat_value = terms.join('');
@@ -138,6 +149,7 @@ export class CustomFzfV2 implements IFzfMatcher {
         pattern: Int32Array,
         candidateMask: Uint32Array | null,
         saveToCache: boolean,
+        usePrevPos: boolean,
         outMask: Uint32Array
     ): boolean {
         outMask[0] = 0;
@@ -161,7 +173,24 @@ export class CustomFzfV2 implements IFzfMatcher {
                         continue;
                     }
                     const itemIdx = base + localIdx;
-                    const match = fuzzyMatchV2(false, true, true, this.items[itemIdx].runes, pattern, true, this.slab);
+                    let prevStart = -1;
+                    let prevEnd = -1;
+                    if (usePrevPos) {
+                        const prev = this.default_entries[itemIdx];
+                        prevStart = prev.lastStart;
+                        prevEnd = prev.lastEnd;
+                    }
+                    const match = fuzzyMatchV2(
+                        false,
+                        true,
+                        true,
+                        this.items[itemIdx].runes,
+                        pattern,
+                        true,
+                        this.slab,
+                        prevStart,
+                        prevEnd
+                    );
                     if (match.start >= 0) {
                         setBitmapBit(outMask, localIdx);
                         anyMatched = true;
@@ -235,6 +264,7 @@ export class CustomFzfV2 implements IFzfMatcher {
                 patterns[0],
                 candidate0,
                 exact0 === undefined,
+                false,
                 activeMask
             );
             if (!matched0) {
@@ -263,6 +293,7 @@ export class CustomFzfV2 implements IFzfMatcher {
                     patterns[t],
                     maskToUse,
                     false,
+                    true,
                     nextMask
                 );
                 if (!matchedT) {
@@ -289,41 +320,14 @@ export class CustomFzfV2 implements IFzfMatcher {
     }
 
     /**
-     * Full search: runs multi-term matching and, for multi-term queries, scores
-     * in-order concatenated matching directly with fuzzyMatchV2 as a tiebreaker.
+     * Full search: runs multi-term matching with positional order bonuses applied
+     * directly inside fuzzyMatchV2 (no secondary concatenated pass required).
      */
     find(value: string): FinderResult[] {
-        const terms = BuildTerms(value);
         const entries = this.extendedFind(value);
-        if (entries.length === 0) {
-            return [];
-        }
-
-        if (terms.length === 1) {
-            for (const entry of entries) {
-                entry.basic_score = entry.score;
-            }
-            return entries;
-        }
-
-        const concatPattern = normalizePatternRunes(strToRunes(terms.join('')), false, true);
         for (const entry of entries) {
-            const res = fuzzyMatchV2(false, true, true, entry.item.runes, concatPattern, false, this.slab);
-            entry.basic_score = res.start >= 0 ? res.score : 0;
+            entry.basic_score = entry.score;
         }
-
-        entries.sort((a, b) => {
-            if (a.score !== b.score) {
-                return b.score - a.score;
-            }
-            if (a.basic_score !== b.basic_score) {
-                return b.basic_score - a.basic_score;
-            }
-            if (a.item.normalized.length !== b.item.normalized.length) {
-                return a.item.normalized.length - b.item.normalized.length;
-            }
-            return a.start - b.start;
-        });
         return entries;
     }
 }

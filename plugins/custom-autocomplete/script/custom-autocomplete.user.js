@@ -14,7 +14,7 @@
 // ==/UserScript==
 
 (function() {
-	// \0./main-nv8J8Cj7.js
+	// \0./main-DtAZ78rd.js
 	var Container = class {
 		self;
 		name;
@@ -2110,7 +2110,7 @@
 		}
 		return rune;
 	}
-	function calculateScore(caseSensitive, normalize, input, pattern, sidx, eidx, withPos) {
+	function calculateScore(caseSensitive, normalize, input, pattern, sidx, eidx, withPos, prevStart = -1, prevEnd = -1) {
 		let pidx = 0;
 		let score = 0;
 		let inGap = false;
@@ -2131,8 +2131,11 @@
 					if (bonus >= 8 && bonus > firstBonus) firstBonus = bonus;
 					bonus = Math.max(bonus, firstBonus, 4);
 				}
-				if (pidx === 0) score += bonus * 2;
-				else score += bonus;
+				if (pidx === 0) {
+					score += bonus * 2;
+					if (prevStart >= 0 && idx > prevStart) score += 2;
+					if (prevEnd >= 0 && idx >= prevEnd) score += 4;
+				} else score += bonus;
 				inGap = false;
 				consecutive++;
 				pidx++;
@@ -2154,7 +2157,7 @@
 	/**
 	* Fallback linear-space fuzzy matcher (FuzzyMatchV1) used when N * M exceeds slab capacity.
 	*/
-	function fuzzyMatchV1(caseSensitive, normalize, forward, input, pattern, withPos) {
+	function fuzzyMatchV1(caseSensitive, normalize, forward, input, pattern, withPos, prevStart = -1, prevEnd = -1) {
 		const M = pattern.length;
 		if (M === 0) return {
 			start: 0,
@@ -2190,14 +2193,14 @@
 				sidx = N - eidx;
 				eidx = N - tmp;
 			}
-			return calculateScore(caseSensitive, normalize, input, normPattern, sidx, eidx, withPos);
+			return calculateScore(caseSensitive, normalize, input, normPattern, sidx, eidx, withPos, prevStart, prevEnd);
 		}
 		return NO_MATCH;
 	}
 	/**
 	* Optimal Smith-Waterman fuzzy matcher (FuzzyMatchV2) ported from junegunn/fzf.
 	*/
-	function fuzzyMatchV2(caseSensitive, normalize, forward, input, pattern, withPos, slab) {
+	function fuzzyMatchV2(caseSensitive, normalize, forward, input, pattern, withPos, slab, prevStart = -1, prevEnd = -1) {
 		const M = pattern.length;
 		if (M === 0) return {
 			start: 0,
@@ -2209,7 +2212,7 @@
 		if (N < M) return NO_MATCH;
 		const normPattern = normalizePatternRunes(pattern, caseSensitive, normalize);
 		const needed16 = 3 * N + 2 * N * M;
-		if (slab !== null && needed16 > slab.i16.length) return fuzzyMatchV1(caseSensitive, normalize, forward, input, normPattern, withPos);
+		if (slab !== null && needed16 > slab.i16.length) return fuzzyMatchV1(caseSensitive, normalize, forward, input, normPattern, withPos, prevStart, prevEnd);
 		const idx = asciiFuzzyIndex(input, normPattern, caseSensitive);
 		if (idx < 0) return NO_MATCH;
 		let H0;
@@ -2268,13 +2271,15 @@
 				lastIdx = pos;
 			}
 			if (ch === pchar0) {
-				const score = 16 + bonus * 2;
+				let score = 16 + bonus * 2;
+				if (prevStart >= 0 && pos > prevStart) score += 2;
+				if (prevEnd >= 0 && pos >= prevEnd) score += 4;
 				H0[pos] = score;
 				C0[pos] = 1;
 				if (M === 1 && (forward && score > maxScore || !forward && score >= maxScore)) {
 					maxScore = score;
 					maxScorePos = pos;
-					if (forward && bonus === 10) break;
+					if (forward && bonus === 10 && (prevStart < 0 || pos > prevStart) && (prevEnd < 0 || pos >= prevEnd)) break;
 				}
 				inGap = false;
 			} else {
@@ -2440,6 +2445,8 @@
 		positions;
 		start;
 		end;
+		lastStart;
+		lastEnd;
 		matched;
 		score;
 		basic_score;
@@ -2449,6 +2456,8 @@
 			this.positions = /* @__PURE__ */ new Set();
 			this.start = item.name.length;
 			this.end = 0;
+			this.lastStart = -1;
+			this.lastEnd = -1;
 			this.matched = 0;
 			this.score = 0;
 			this.basic_score = 0;
@@ -2458,6 +2467,8 @@
 			this.positions.clear();
 			this.start = this.item.name.length;
 			this.end = 0;
+			this.lastStart = -1;
+			this.lastEnd = -1;
 			this.matched = 0;
 			this.score = 0;
 			this.basic_score = 0;
@@ -2468,6 +2479,8 @@
 			if (result.positions !== null) for (const pos of result.positions) this.positions.add(indexMap ? indexMap[pos] ?? pos : pos);
 			this.start = this.start < result.start ? this.start : result.start;
 			this.end = this.end > result.end ? this.end : result.end;
+			this.lastStart = result.start;
+			this.lastEnd = result.end;
 			this.score += result.score;
 			if (result.score > 0) this.matched += 1;
 		}
@@ -2478,7 +2491,8 @@
 			const concat_value = terms.join("");
 			const token_count = terms.length;
 			const len = concat_value.length;
-			return 16 * len + 10 * (len - 1) + 10 * (token_count + 1);
+			const orderBonus = (token_count - 1) * 6;
+			return 16 * len + 10 * (len - 1) + 10 * (token_count + 1) + orderBonus;
 		}
 		#badScore(terms) {
 			const len = terms.join("").length;
@@ -2521,7 +2535,7 @@
 		dispose() {
 			this.cache.clear();
 		}
-		matchTermInChunk(chunkIdx, termKey, pattern, candidateMask, saveToCache, outMask) {
+		matchTermInChunk(chunkIdx, termKey, pattern, candidateMask, saveToCache, usePrevPos, outMask) {
 			outMask[0] = 0;
 			outMask[1] = 0;
 			outMask[2] = 0;
@@ -2538,7 +2552,14 @@
 					word ^= lowBit;
 					if (localIdx >= chunkLen) continue;
 					const itemIdx = base + localIdx;
-					const match = fuzzyMatchV2(false, true, true, this.items[itemIdx].runes, pattern, true, this.slab);
+					let prevStart = -1;
+					let prevEnd = -1;
+					if (usePrevPos) {
+						const prev = this.default_entries[itemIdx];
+						prevStart = prev.lastStart;
+						prevEnd = prev.lastEnd;
+					}
+					const match = fuzzyMatchV2(false, true, true, this.items[itemIdx].runes, pattern, true, this.slab, prevStart, prevEnd);
 					if (match.start >= 0) {
 						setBitmapBit(outMask, localIdx);
 						anyMatched = true;
@@ -2588,7 +2609,7 @@
 					if (exact0 === void 0) this.cache.add(chunkIdx, term0, createChunkBitmap());
 					continue;
 				}
-				if (!this.matchTermInChunk(chunkIdx, term0, patterns[0], candidate0, exact0 === void 0, activeMask)) continue;
+				if (!this.matchTermInChunk(chunkIdx, term0, patterns[0], candidate0, exact0 === void 0, false, activeMask)) continue;
 				for (let t = 1; t < cacheKeys.length; t++) {
 					const termKey = cacheKeys[t];
 					const cachedMask = this.cache.lookup(chunkIdx, termKey) ?? this.cache.search(chunkIdx, termKey);
@@ -2601,7 +2622,7 @@
 						if (isBitmapEmpty(intersectMask)) break;
 						maskToUse = intersectMask;
 					}
-					if (!this.matchTermInChunk(chunkIdx, termKey, patterns[t], maskToUse, false, nextMask)) break;
+					if (!this.matchTermInChunk(chunkIdx, termKey, patterns[t], maskToUse, false, true, nextMask)) break;
 					activeMask[0] = nextMask[0];
 					activeMask[1] = nextMask[1];
 					activeMask[2] = nextMask[2];
@@ -2617,28 +2638,12 @@
 			return filtered_entries.slice(0, limit);
 		}
 		/**
-		* Full search: runs multi-term matching and, for multi-term queries, scores
-		* in-order concatenated matching directly with fuzzyMatchV2 as a tiebreaker.
+		* Full search: runs multi-term matching with positional order bonuses applied
+		* directly inside fuzzyMatchV2 (no secondary concatenated pass required).
 		*/
 		find(value) {
-			const terms = BuildTerms(value);
 			const entries = this.extendedFind(value);
-			if (entries.length === 0) return [];
-			if (terms.length === 1) {
-				for (const entry of entries) entry.basic_score = entry.score;
-				return entries;
-			}
-			const concatPattern = normalizePatternRunes(strToRunes(terms.join("")), false, true);
-			for (const entry of entries) {
-				const res = fuzzyMatchV2(false, true, true, entry.item.runes, concatPattern, false, this.slab);
-				entry.basic_score = res.start >= 0 ? res.score : 0;
-			}
-			entries.sort((a, b) => {
-				if (a.score !== b.score) return b.score - a.score;
-				if (a.basic_score !== b.basic_score) return b.basic_score - a.basic_score;
-				if (a.item.normalized.length !== b.item.normalized.length) return a.item.normalized.length - b.item.normalized.length;
-				return a.start - b.start;
-			});
+			for (const entry of entries) entry.basic_score = entry.score;
 			return entries;
 		}
 	};

@@ -209,9 +209,9 @@ describe('CustomFzf', () => {
     });
 
     describe('sorting and tie-breaking', () => {
-        it('breaks extended score ties consistently by basic_score regardless of input order', () => {
-            // Both titles get identical extended score for "alpha beta",
-            // but "Alpha Beta" matches concatenated "alphabeta" via basicMatch while "Beta Alpha" does not.
+        it('prefers in-order matches via positional bonuses regardless of input order', () => {
+            // "Alpha Beta" gets positional bonuses for matching "beta" after "alpha",
+            // while "Beta Alpha" still matches out of order with a lower score.
             const fzfAB = new CustomFzf(['Alpha Beta', 'Beta Alpha']);
             const fzfBA = new CustomFzf(['Beta Alpha', 'Alpha Beta']);
 
@@ -220,10 +220,8 @@ describe('CustomFzf', () => {
 
             assert.equal(resAB[0].item.name, 'Alpha Beta');
             assert.equal(resBA[0].item.name, 'Alpha Beta');
-            assert.equal(resAB[0].score, resAB[1].score);
-            assert.equal(resBA[0].score, resBA[1].score);
-            assert.ok(resAB[0].basic_score > resAB[1].basic_score);
-            assert.ok(resBA[0].basic_score > resBA[1].basic_score);
+            assert.ok(resAB[0].score > resAB[1].score);
+            assert.ok(resBA[0].score > resBA[1].score);
         });
 
         it('breaks ties by shorter normalized length when scores are equal', () => {

@@ -16,6 +16,8 @@ export const BONUS_CONSECUTIVE = -(SCORE_GAP_START + SCORE_GAP_EXTENSION); // 4
 export const BONUS_BOUNDARY_WHITE = BONUS_BOUNDARY + 2; // 10
 export const BONUS_BOUNDARY_DELIMITER = BONUS_BOUNDARY + 1; // 9
 export const BONUS_FIRST_CHAR_MULTIPLIER = 2;
+export const BONUS_AFTER_PREV_START = 2;
+export const BONUS_AFTER_PREV_END = 4;
 
 export const CHAR_WHITE = 0;
 export const CHAR_NON_WORD = 1;
@@ -300,7 +302,9 @@ function calculateScore(
     pattern: Int32Array,
     sidx: number,
     eidx: number,
-    withPos: boolean
+    withPos: boolean,
+    prevStart = -1,
+    prevEnd = -1
 ): MatchResult {
     let pidx = 0;
     let score = 0;
@@ -331,6 +335,12 @@ function calculateScore(
             }
             if (pidx === 0) {
                 score += bonus * BONUS_FIRST_CHAR_MULTIPLIER;
+                if (prevStart >= 0 && idx > prevStart) {
+                    score += BONUS_AFTER_PREV_START;
+                }
+                if (prevEnd >= 0 && idx >= prevEnd) {
+                    score += BONUS_AFTER_PREV_END;
+                }
             } else {
                 score += bonus;
             }
@@ -358,7 +368,9 @@ export function fuzzyMatchV1(
     forward: boolean,
     input: Int32Array,
     pattern: Int32Array,
-    withPos: boolean
+    withPos: boolean,
+    prevStart = -1,
+    prevEnd = -1
 ): MatchResult {
     const M = pattern.length;
     if (M === 0) {
@@ -409,7 +421,7 @@ export function fuzzyMatchV1(
             sidx = N - eidx;
             eidx = N - tmp;
         }
-        return calculateScore(caseSensitive, normalize, input, normPattern, sidx, eidx, withPos);
+        return calculateScore(caseSensitive, normalize, input, normPattern, sidx, eidx, withPos, prevStart, prevEnd);
     }
 
     return NO_MATCH;
@@ -425,7 +437,9 @@ export function fuzzyMatchV2(
     input: Int32Array,
     pattern: Int32Array,
     withPos: boolean,
-    slab: Slab | null
+    slab: Slab | null,
+    prevStart = -1,
+    prevEnd = -1
 ): MatchResult {
     const M = pattern.length;
     if (M === 0) {
@@ -441,7 +455,7 @@ export function fuzzyMatchV2(
     // Fall back to V1 if DP matrix won't fit in slab
     const needed16 = 3 * N + 2 * N * M;
     if (slab !== null && needed16 > slab.i16.length) {
-        return fuzzyMatchV1(caseSensitive, normalize, forward, input, normPattern, withPos);
+        return fuzzyMatchV1(caseSensitive, normalize, forward, input, normPattern, withPos, prevStart, prevEnd);
     }
 
     // Phase 0: Fast ASCII pre-check
@@ -519,13 +533,24 @@ export function fuzzyMatchV2(
         }
 
         if (ch === pchar0) {
-            const score = SCORE_MATCH + bonus * BONUS_FIRST_CHAR_MULTIPLIER;
+            let score = SCORE_MATCH + bonus * BONUS_FIRST_CHAR_MULTIPLIER;
+            if (prevStart >= 0 && pos > prevStart) {
+                score += BONUS_AFTER_PREV_START;
+            }
+            if (prevEnd >= 0 && pos >= prevEnd) {
+                score += BONUS_AFTER_PREV_END;
+            }
             H0[pos] = score;
             C0[pos] = 1;
             if (M === 1 && ((forward && score > maxScore) || (!forward && score >= maxScore))) {
                 maxScore = score;
                 maxScorePos = pos;
-                if (forward && bonus === BONUS_BOUNDARY_WHITE) {
+                if (
+                    forward &&
+                    bonus === BONUS_BOUNDARY_WHITE &&
+                    (prevStart < 0 || pos > prevStart) &&
+                    (prevEnd < 0 || pos >= prevEnd)
+                ) {
                     break;
                 }
             }
