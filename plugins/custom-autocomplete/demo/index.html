@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AMQ Custom Autocomplete — FZF Comparison Demo</title>
+    <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+    <header class="header">
+        <div class="header-top">
+            <div>
+                <h1>AMQ FZF Comparison Demo</h1>
+                <p class="subtitle">Side-by-side comparison of <code>CustomFzf</code> (Original) vs <code>CustomFzfV2</code> (Custom junegunn/fzf V2)</p>
+            </div>
+            <div class="dataset-bar">
+                <span id="dataset-status" class="badge">Loading anime list...</span>
+                <label class="btn btn-secondary file-btn">
+                    Load JSON…
+                    <input id="file-input" type="file" accept=".json,application/json" hidden />
+                </label>
+                <button id="rebuild-btn" class="btn btn-secondary" type="button">Rebuild Engines</button>
+                <button id="clear-cache-btn" class="btn btn-secondary" type="button">Clear V2 Cache</button>
+            </div>
+        </div>
+
+        <div class="search-bar">
+            <div class="search-input-wrap">
+                <input
+                    id="search-input"
+                    type="text"
+                    placeholder="Type an anime title (supports multi-term space-separated fuzzy search)..."
+                    autocomplete="off"
+                    spellcheck="false"
+                    autofocus
+                />
+                <button id="clear-input-btn" class="clear-btn" type="button" title="Clear query" hidden>&times;</button>
+            </div>
+            <label class="control-group">
+                <span>Max items</span>
+                <select id="max-items">
+                    <option value="10">10</option>
+                    <option value="25" selected>25</option>
+                    <option value="50">50</option>
+                    <option value="100">100</option>
+                </select>
+            </label>
+        </div>
+
+        <div class="meta-bar">
+            <div class="samples">
+                <span class="meta-label">Try:</span>
+                <button class="chip" type="button" data-query="shingeki">shingeki</button>
+                <button class="chip" type="button" data-query="steins gate">steins gate</button>
+                <button class="chip" type="button" data-query="re zero">re zero</button>
+                <button class="chip" type="button" data-query="fate stay">fate stay</button>
+                <button class="chip" type="button" data-query="pokemon">pokemon</button>
+                <button class="chip" type="button" data-query="k-on">k-on</button>
+                <button class="chip" type="button" data-query="sao">sao</button>
+                <button class="chip" type="button" data-query="monogatari">monogatari</button>
+            </div>
+            <div class="query-info">
+                <span id="normalized-query" class="muted" hidden></span>
+                <span id="diff-summary" class="badge badge-neutral">Enter a query to compare</span>
+            </div>
+        </div>
+    </header>
+
+    <main class="panels">
+        <section class="panel" id="panel-v1">
+            <div class="panel-header">
+                <div class="panel-title">
+                    <h2>FZF (Original)</h2>
+                    <span class="engine-tag">src/fzf.ts &middot; fzf@0.5.2</span>
+                </div>
+                <div class="stats">
+                    <span id="v1-init" class="stat">init: —</span>
+                    <span id="v1-time" class="stat stat-accent">search: —</span>
+                    <span id="v1-count" class="stat">matches: —</span>
+                    <span id="v1-extra" class="stat">index: —</span>
+                </div>
+            </div>
+            <ul id="v1-results" class="result-list"></ul>
+        </section>
+
+        <section class="panel" id="panel-v2">
+            <div class="panel-header">
+                <div class="panel-title">
+                    <h2>FZF (Custom V2)</h2>
+                    <span class="engine-tag">src/fzf_v2.ts &middot; junegunn/fzf V2 + ChunkCache</span>
+                </div>
+                <div class="stats">
+                    <span id="v2-init" class="stat">init: —</span>
+                    <span id="v2-time" class="stat stat-accent">search: —</span>
+                    <span id="v2-count" class="stat">matches: —</span>
+                    <span id="v2-extra" class="stat">cache: —</span>
+                </div>
+            </div>
+            <ul id="v2-results" class="result-list"></ul>
+        </section>
+    </main>
+
+    <script type="module" src="./main.ts"></script>
+</body>
+</html>
