@@ -1,7 +1,10 @@
 import { CustomFzf } from '../src/fzf';
 import { CustomFzfV2, SCORE_SCALE } from '../src/fzf_v2';
+import type { FinderResult } from '../src/fzf_v2';
 import { NormalizeName } from '../src/fzf/common';
 import type { FzfMatchEntry } from '../src/fzf/common';
+import { explainV2Score } from './scoreBreakdown';
+import type { V2ScoreBreakdown } from './scoreBreakdown';
 
 const DEFAULT_DATA_URL = './data/amq-anime-list.json';
 const V1_INDEX_TARGET = 26;
@@ -27,11 +30,18 @@ const v2TimeEl = document.getElementById('v2-time') as HTMLSpanElement;
 const v2CountEl = document.getElementById('v2-count') as HTMLSpanElement;
 const v2ExtraEl = document.getElementById('v2-extra') as HTMLSpanElement;
 const v2ResultsEl = document.getElementById('v2-results') as HTMLUListElement;
+const popoverEl = document.getElementById('score-popover') as HTMLDivElement;
 
 let animeList: string[] = [];
 let fzfV1: CustomFzf | null = null;
 let fzfV2: CustomFzfV2 | null = null;
 let v1WarmupPollId: number | null = null;
+
+let lastNormalizedQuery = '';
+let shownV1Entries: FzfMatchEntry[] = [];
+let shownV2Entries: FinderResult[] = [];
+const v2BreakdownCache = new Map<number, V2ScoreBreakdown>();
+let activeHoverKey = '';
 
 function escapeHtml(str: string): string {
     return str
@@ -175,17 +185,13 @@ function renderList(
             scoreScale > 1
                 ? `s:${(entry.score / scoreScale).toFixed(1)}`
                 : `s:${entry.score} b:${entry.basic_score}`;
-        const scoreTitle =
-            scoreScale > 1
-                ? `Fixed-point score (raw: ${entry.score})`
-                : 'Total score / basic tiebreaker score';
 
         htmlParts.push(
-            `<li class="result-item">` +
+            `<li class="result-item" data-idx="${i}">` +
                 `<span class="result-rank">#${i + 1}</span>` +
                 `<span class="result-title" style="color:hsl(${hue}, 60%, 80%);">${highlighted}</span>` +
                 `<span class="result-meta">` +
-                    `<span title="${scoreTitle}">${scoreText}</span>` +
+                    `<span>${scoreText}</span>` +
                     deltaBadge +
                 `</span>` +
             `</li>`
@@ -195,9 +201,178 @@ function renderList(
     ul.innerHTML = htmlParts.join('');
 }
 
+function formatSigned(val: number): string {
+    return val >= 0 ? `+${val}` : `${val}`;
+}
+
+function renderV2PopoverHtml(entry: FinderResult, normalizedQuery: string): string {
+    let bd = v2BreakdownCache.get(entry.item.index);
+    if (!bd) {
+        bd = explainV2Score(entry.item, normalizedQuery);
+        v2BreakdownCache.set(entry.item.index, bd);
+    }
+    const normPct = Math.round(clamp01(entry.getNormScore(normalizedQuery)) * 100);
+    const termBlocks = bd.terms.map((t, idx) => {
+        const prevInfo = t.prevStart >= 0 ? ` <span class="sp-part-name">(prev [${t.prevStart},${t.prevEnd}))</span>` : '';
+        const diffNote =
+            t.replayedScore !== t.score
+                ? ` <span class="sp-part-name">(replay ${t.replayedScore})</span>`
+                : '';
+        const stepRows = t.steps
+            .map((step) => {
+                const partsHtml = step.parts
+                    .map((p) => {
+                        const cls = p.value >= 0 ? 'sp-pos-val' : 'sp-neg-val';
+                        return `<span><span class="${cls}">${formatSigned(p.value)}</span> <span class="sp-part-name">${escapeHtml(p.label)}</span></span>`;
+                    })
+                    .join('');
+                const subCls = step.subtotal >= 0 ? 'sp-pos-val' : 'sp-neg-val';
+                if (step.kind === 'gap') {
+                    const preview = (step.gapText ?? '').length > 10
+                        ? `${(step.gapText ?? '').slice(0, 10)}…`
+                        : (step.gapText ?? '');
+                    return (
+                        `<div class="sp-step sp-step-gap">` +
+                            `<span class="sp-pos" title="${escapeHtml(step.gapText ?? '')}">gap(${step.gapLen})</span>` +
+                            `<span class="sp-parts">${partsHtml} <span class="sp-part-name">"${escapeHtml(preview)}"</span></span>` +
+                            `<span class="sp-sub ${subCls}">${formatSigned(step.subtotal)}</span>` +
+                        `</div>`
+                    );
+                }
+                const chDisplay = step.char === ' ' ? '␣' : (step.char ?? '');
+                return (
+                    `<div class="sp-step">` +
+                        `<span class="sp-pos">[${step.pos}] '${escapeHtml(chDisplay)}'</span>` +
+                        `<span class="sp-parts">${partsHtml}</span>` +
+                        `<span class="sp-sub ${subCls}">${formatSigned(step.subtotal)}</span>` +
+                    `</div>`
+                );
+            })
+            .join('');
+
+        return (
+            `<div class="sp-term">` +
+                `<div class="sp-term-head">` +
+                    `<span>Term ${idx + 1}: "${escapeHtml(t.term)}"${prevInfo}</span>` +
+                    `<span>${t.score}${diffNote}</span>` +
+                `</div>` +
+                `<div class="sp-steps">${stepRows}</div>` +
+            `</div>`
+        );
+    });
+
+    return (
+        `<div class="sp-header">` +
+            `<span class="sp-title">${escapeHtml(bd.title)}</span>` +
+            `<span class="sp-score">${(bd.finalScore / SCORE_SCALE).toFixed(1)} (${normPct}%)</span>` +
+        `</div>` +
+        termBlocks.join('') +
+        `<div class="sp-summary">` +
+            `<div class="sp-summary-row">` +
+                `<span>Raw total × ${SCORE_SCALE} (SCORE_SCALE)</span>` +
+                `<span>${bd.rawTotal} × ${SCORE_SCALE} = ${bd.scaledTotal}</span>` +
+            `</div>` +
+            `<div class="sp-summary-row">` +
+                `<span>Length penalty (${bd.normalized.length} − ${bd.queryLen} unmatched)</span>` +
+                `<span class="${bd.lengthPenalty < 0 ? 'sp-neg-val' : ''}">${bd.lengthPenalty}</span>` +
+            `</div>` +
+            `<div class="sp-summary-row sp-summary-final">` +
+                `<span>Final score</span>` +
+                `<span>${bd.finalScore} (${(bd.finalScore / SCORE_SCALE).toFixed(1)})</span>` +
+            `</div>` +
+        `</div>`
+    );
+}
+
+function renderV1PopoverHtml(entry: FzfMatchEntry, normalizedQuery: string): string {
+    const normPct = Math.round(clamp01(entry.getNormScore(normalizedQuery)) * 100);
+    const posList = [...entry.positions].sort((a, b) => a - b);
+    return (
+        `<div class="sp-header">` +
+            `<span class="sp-title">${escapeHtml(entry.item.name)}</span>` +
+            `<span class="sp-score">${entry.score} (${normPct}%)</span>` +
+        `</div>` +
+        `<div class="sp-summary" style="margin-top:0;padding-top:0;border-top:none;">` +
+            `<div class="sp-summary-row"><span>Extended score (fzf@0.5.2)</span><span class="sp-pos-val">${entry.score}</span></div>` +
+            `<div class="sp-summary-row"><span>Basic tiebreaker score</span><span>${entry.basic_score}</span></div>` +
+            `<div class="sp-summary-row"><span>Matched span</span><span>[${entry.start}, ${entry.end}) (${posList.length} chars)</span></div>` +
+            `<div class="sp-summary-row"><span>Normalized length</span><span>${entry.item.normalized.length}</span></div>` +
+            `<div class="sp-note">Per-character constant breakdown is available on FZF (Custom V2) items.</div>` +
+        `</div>`
+    );
+}
+
+function positionPopover(anchorRect: DOMRect, preferLeft: boolean): void {
+    const margin = 12;
+    const popRect = popoverEl.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+
+    let left = preferLeft ? anchorRect.left - popRect.width - margin : anchorRect.right + margin;
+    if (left < margin || left + popRect.width > vw - margin) {
+        // Flip horizontally if there's more room on the other side, else place over/below row
+        const altLeft = preferLeft ? anchorRect.right + margin : anchorRect.left - popRect.width - margin;
+        if (altLeft >= margin && altLeft + popRect.width <= vw - margin) {
+            left = altLeft;
+        } else {
+            left = Math.max(margin, Math.min(vw - popRect.width - margin, anchorRect.left + 24));
+        }
+    }
+
+    let top = anchorRect.top;
+    if (top + popRect.height > vh - margin) {
+        top = Math.max(margin, vh - popRect.height - margin);
+    }
+
+    popoverEl.style.left = `${Math.round(left)}px`;
+    popoverEl.style.top = `${Math.round(top)}px`;
+}
+
+function hidePopover(): void {
+    activeHoverKey = '';
+    popoverEl.hidden = true;
+}
+
+function attachHoverBreakdown(ul: HTMLUListElement, engine: 'v1' | 'v2'): void {
+    ul.addEventListener('mouseover', (ev) => {
+        const target = (ev.target as HTMLElement | null)?.closest<HTMLLIElement>('li.result-item');
+        if (!target || !ul.contains(target)) {
+            return;
+        }
+        const idx = Number.parseInt(target.dataset.idx ?? '', 10);
+        if (!Number.isFinite(idx)) {
+            return;
+        }
+        const key = `${engine}:${idx}`;
+        if (key === activeHoverKey) {
+            return;
+        }
+        activeHoverKey = key;
+
+        if (engine === 'v2') {
+            const entry = shownV2Entries[idx];
+            if (!entry) return;
+            popoverEl.innerHTML = renderV2PopoverHtml(entry, lastNormalizedQuery);
+        } else {
+            const entry = shownV1Entries[idx];
+            if (!entry) return;
+            popoverEl.innerHTML = renderV1PopoverHtml(entry, lastNormalizedQuery);
+        }
+
+        popoverEl.hidden = false;
+        positionPopover(target.getBoundingClientRect(), engine === 'v2');
+    });
+
+    ul.addEventListener('mouseleave', () => {
+        hidePopover();
+    });
+}
+
 function runSearch(): void {
     const rawQuery = searchInputEl.value;
     clearInputBtn.hidden = rawQuery.length === 0;
+    hidePopover();
+    v2BreakdownCache.clear();
 
     if (!fzfV1 || !fzfV2) {
         return;
@@ -205,6 +380,7 @@ function runSearch(): void {
 
     const maxItems = Number.parseInt(maxItemsEl.value, 10) || 25;
     const normalizedQuery = NormalizeName(rawQuery);
+    lastNormalizedQuery = normalizedQuery;
 
     if (normalizedQuery !== rawQuery && rawQuery.trim().length > 0) {
         normalizedQueryEl.hidden = false;
@@ -220,6 +396,8 @@ function runSearch(): void {
         v2CountEl.textContent = 'matches: —';
         diffSummaryEl.className = 'badge';
         diffSummaryEl.textContent = 'Enter a query to compare';
+        shownV1Entries = [];
+        shownV2Entries = [];
         const emptyMap = new Map<string, number>();
         renderList(v1ResultsEl, [], '', emptyMap, maxItems, 1);
         renderList(v2ResultsEl, [], '', emptyMap, maxItems, SCORE_SCALE);
@@ -237,6 +415,8 @@ function runSearch(): void {
 
     const shownV1 = Math.min(resV1.length, maxItems);
     const shownV2 = Math.min(resV2.length, maxItems);
+    shownV1Entries = resV1.slice(0, shownV1);
+    shownV2Entries = resV2.slice(0, shownV2);
 
     v1TimeEl.textContent = `search: ${formatMs(t1Elapsed)}`;
     v1CountEl.textContent = `matches: ${shownV1} / ${resV1.length}`;
@@ -347,5 +527,8 @@ document.querySelectorAll<HTMLButtonElement>('.chip').forEach((chip) => {
         runSearch();
     });
 });
+
+attachHoverBreakdown(v1ResultsEl, 'v1');
+attachHoverBreakdown(v2ResultsEl, 'v2');
 
 void loadDefaultList();

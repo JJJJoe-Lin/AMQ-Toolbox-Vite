@@ -19,7 +19,8 @@ export const BONUS_FIRST_CHAR_MULTIPLIER = 2;
 export const BONUS_AFTER_PREV_START = 2;
 export const BONUS_AFTER_PREV_END = 4;
 export const SCORE_NEXT_WORD_JUMP = -1;
-export const BONUS_TARGET_START = 1;
+export const SCORE_NEXT_WORD_JUMP_CONSECUTIVE = -3;
+export const BONUS_TARGET_START = 2;
 
 export const CHAR_WHITE = 0;
 export const CHAR_NON_WORD = 1;
@@ -691,9 +692,9 @@ export function fuzzyMatchV2(
                 let matchScore = s1 + b;
                 let jumpedFrom = -1;
 
-                // Next-word-initial jump: zero penalty when jumping from a non-consecutive match
-                // (e.g. pure acronyms like "aba" -> "afoo bfoo afoo"), or SCORE_NEXT_WORD_JUMP (-1)
-                // when jumping out of a consecutive run (e.g. "abfoo afoo").
+                // Next-word-initial jump: SCORE_NEXT_WORD_JUMP (-1) when jumping from a non-consecutive
+                // match (e.g. pure acronyms like "aba" -> "afoo bfoo afoo"), or
+                // SCORE_NEXT_WORD_JUMP_CONSECUTIVE (-3) when jumping out of a consecutive run (e.g. "abfoo afoo").
                 const w = W[col];
                 const ws = WS[col];
                 if (ws !== 0) {
@@ -702,7 +703,10 @@ export function fuzzyMatchV2(
                         const prevBest = prevWordScore[jumpWord];
                         const prevCol = prevWordCol[jumpWord];
                         if (prevBest > 0 && prevCol < col) {
-                            const jumpPenalty = C[prevRowOffset + prevCol - f0] > 1 ? SCORE_NEXT_WORD_JUMP : 0;
+                            const jumpPenalty =
+                                C[prevRowOffset + prevCol - f0] > 1
+                                    ? SCORE_NEXT_WORD_JUMP_CONSECUTIVE
+                                    : SCORE_NEXT_WORD_JUMP;
                             const jumpScore = prevBest + SCORE_MATCH + B[col] + jumpPenalty;
                             if (jumpScore > matchScore) {
                                 matchScore = jumpScore;

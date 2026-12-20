@@ -14,7 +14,7 @@
 // ==/UserScript==
 
 (function() {
-	// \0./main-e9SoMNy_.js
+	// \0./main-CYI3n1L0.js
 	var Container = class {
 		self;
 		name;
@@ -2133,7 +2133,7 @@
 				}
 				if (pidx === 0) {
 					score += bonus * 2;
-					if (idx === 0) score += 1;
+					if (idx === 0) score += 2;
 					if (prevStart >= 0 && idx > prevStart) score += 2;
 					if (prevEnd >= 0 && idx >= prevEnd) score += 4;
 				} else score += bonus;
@@ -2309,7 +2309,7 @@
 			const gapScore = gapH0 > 0 ? gapH0 : 0;
 			if (ch === pchar0) {
 				let score = 16 + bonus * 2;
-				if (pos === 0) score += 1;
+				if (pos === 0) score += 2;
 				if (prevStart >= 0 && pos > prevStart) score += 2;
 				if (prevEnd >= 0 && pos >= prevEnd) score += 4;
 				if (M === 1 && (forward && score > maxScore || !forward && score >= maxScore)) {
@@ -2401,7 +2401,7 @@
 							const prevBest = prevWordScore[jumpWord];
 							const prevCol = prevWordCol[jumpWord];
 							if (prevBest > 0 && prevCol < col) {
-								const jumpPenalty = C[prevRowOffset + prevCol - f0] > 1 ? -1 : 0;
+								const jumpPenalty = C[prevRowOffset + prevCol - f0] > 1 ? -3 : -1;
 								const jumpScore = prevBest + 16 + B[col] + jumpPenalty;
 								if (jumpScore > matchScore) {
 									matchScore = jumpScore;
@@ -2580,7 +2580,7 @@
 			const token_count = terms.length;
 			const len = concat_value.length;
 			const orderBonus = (token_count - 1) * 6;
-			return (16 * len + 10 * (len - 1) + 10 * (token_count + 1) + 1 + orderBonus) * 10;
+			return (16 * len + 10 * (len - 1) + 10 * (token_count + 1) + 2 + orderBonus) * 10;
 		}
 		#badScore(terms) {
 			const len = terms.join("").length;

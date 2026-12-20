@@ -11,6 +11,7 @@ import {
     BONUS_TARGET_START,
     SCORE_MATCH,
     SCORE_NEXT_WORD_JUMP,
+    SCORE_NEXT_WORD_JUMP_CONSECUTIVE,
     fuzzyMatchV1,
     fuzzyMatchV2,
     makeSlab,
@@ -209,21 +210,24 @@ describe('fzf algo (junegunn/fzf port)', () => {
         assert.deepEqual([...akRepeat.positions].sort((a, b) => a - b), [0, 5]);
     });
 
-    it('applies SCORE_NEXT_WORD_JUMP only when jumping from a consecutive match (0 penalty for pure acronyms)', () => {
-        // Pure acronyms jump from non-consecutive matches (C <= 1), so jump penalty is 0
+    it('applies SCORE_NEXT_WORD_JUMP (-1) from non-consecutive and SCORE_NEXT_WORD_JUMP_CONSECUTIVE (-3) from consecutive matches', () => {
+        // Pure acronyms jump from non-consecutive matches (C <= 1), paying SCORE_NEXT_WORD_JUMP (-1) per jump
         const dallos = fuzzyMatchV2(false, true, true, strToRunes('Dallos'), strToRunes('dal'), true, slab);
         const dal = fuzzyMatchV2(false, true, true, strToRunes('Date A Live'), strToRunes('dal'), true, slab);
-        assert.equal(dal.score, dallos.score);
+        assert.equal(dal.score, dallos.score + 2 * SCORE_NEXT_WORD_JUMP);
         assert.deepEqual([...dal.positions].sort((a, b) => a - b), [0, 5, 7]);
 
         const mha = fuzzyMatchV2(false, true, true, strToRunes('My Hero Academia'), strToRunes('mha'), true, slab);
-        assert.equal(mha.score, dallos.score);
+        assert.equal(mha.score, dallos.score + 2 * SCORE_NEXT_WORD_JUMP);
         assert.deepEqual([...mha.positions].sort((a, b) => a - b), [0, 3, 8]);
 
-        // Jumping out of a consecutive run pays SCORE_NEXT_WORD_JUMP (-1), so "afoo bfoo afoo" beats "abfoo afoo"
+        // "afoo bfoo afoo" for "aba": 2 jumps from non-consecutive -> 2 * SCORE_NEXT_WORD_JUMP (-2)
+        // "abfoo afoo" for "aba": 1 jump from consecutive -> SCORE_NEXT_WORD_JUMP_CONSECUTIVE (-3)
         const pureAcronym = fuzzyMatchV2(false, true, true, strToRunes('afoo bfoo afoo'), strToRunes('aba'), true, slab);
         const mixedConsec = fuzzyMatchV2(false, true, true, strToRunes('abfoo afoo'), strToRunes('aba'), true, slab);
-        assert.equal(mixedConsec.score, pureAcronym.score + SCORE_NEXT_WORD_JUMP);
+        assert.equal(pureAcronym.score, dallos.score + 2 * SCORE_NEXT_WORD_JUMP);
+        assert.equal(mixedConsec.score, dallos.score + SCORE_NEXT_WORD_JUMP_CONSECUTIVE);
+        assert.ok(pureAcronym.score > mixedConsec.score);
         assert.deepEqual([...pureAcronym.positions].sort((a, b) => a - b), [0, 5, 10]);
 
         // Jumping across a skipped word (word 0 -> word 2) still pays full gap penalty
