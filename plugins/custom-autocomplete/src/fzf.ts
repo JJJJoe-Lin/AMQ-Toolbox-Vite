@@ -7,65 +7,19 @@ import type {
     FzfResultItem,
     Selector,
 } from 'fzf';
+import {
+    BuildTerms,
+    NormalizeName,
+    NormalizeNameWithMap,
+} from './fzf/common';
+import type {
+    FzfItemBase,
+    FzfMatchEntry,
+    IFzfMatcher,
+} from './fzf/common';
 
-export interface FzfItem {
-    index: number;
-    name: string;
-    normalized: string;
-    indexMap: number[] | null;
-}
-
-const NORMALIZE_RULES = [
-    { input: "ä@âàáạåā", output: "a" },
-    { input: "ß", output: "b" },
-    { input: "č", output: "c" },
-    { input: "éêëèæē", output: "e" },
-    { input: "í", output: "i" },
-    { input: "ñ", output: "n" },
-    { input: "ōóòöôøΦ", output: "o" },
-    { input: "ūûúùüǖ", output: "u" },
-    { input: "×", output: "x" },
-    { input: "²", output: "2" },
-    { input: "³", output: "3" },
-    { input: "’", output: "'" },
-    { input: "★☆·♥∽・〜†♪→␣", output: " " },
-];
-
-const RULE_MAP = new Map<string, string>();
-for (const rule of NORMALIZE_RULES) {
-    for (const c of rule.input) {
-        RULE_MAP.set(c, rule.output);
-    }
-}
-
-function NormalizeNameWithMap(name: string): { normalized: string; indexMap: number[] | null } {
-    let normalized = "";
-    const indexMap: number[] = [];
-    let prevWasSpace = false;
-    for (let i = 0; i < name.length; ++i) {
-        const mapped = RULE_MAP.get(name[i]) ?? name[i];
-        if (/\s/.test(mapped)) {
-            if (prevWasSpace) {
-                continue;
-            }
-            normalized += ' ';
-            indexMap.push(i);
-            prevWasSpace = true;
-        } else {
-            normalized += mapped;
-            indexMap.push(i);
-            prevWasSpace = false;
-        }
-    }
-    return {
-        normalized,
-        indexMap: normalized.length === name.length ? null : indexMap,
-    };
-}
-
-export function NormalizeName(name: string): string {
-    return NormalizeNameWithMap(name).normalized;
-}
+export { BuildTerms, NormalizeName, NormalizeNameWithMap };
+export type { FzfItemBase as FzfItem, FzfMatchEntry, IFzfMatcher };
 
 function ToItemList<T>(fzf_entries: { item: T }[]): T[] {
     const items: T[] = [];
@@ -75,21 +29,8 @@ function ToItemList<T>(fzf_entries: { item: T }[]): T[] {
     return items;
 }
 
-function BuildTerms(input: string): string[] {
-    input = input.trim();
-    if (input.length === 0) {
-        return [];
-    }
-    input = input.replace(/\\ /g, "\t");
-    const terms = input.split(/ +/);
-    for (let i = 0; i < terms.length; ++i) {
-        terms[i] = terms[i].replace(/\t/g, " ");
-    }
-    return terms;
-}
-
-export class FinderResult {
-    item: FzfItem;
+class LegacyFinderResult implements FzfMatchEntry {
+    item: FzfItemBase;
     positions: Set<number>;
     start: number;
     end: number;
@@ -98,7 +39,7 @@ export class FinderResult {
     basic_score: number;
     touched: boolean;
 
-    constructor(item: FzfItem) {
+    constructor(item: FzfItemBase) {
         this.item = item;
         this.positions = new Set<number>();
         this.start = item.name.length;
@@ -117,7 +58,7 @@ export class FinderResult {
         this.basic_score = 0;
         this.touched = false;
     }
-    merge(result: FzfResultItem<FzfItem>): void {
+    merge(result: FzfResultItem<FzfItemBase>): void {
         const indexMap = this.item.indexMap;
         for (const pos of result.positions) {
             this.positions.add(indexMap ? (indexMap[pos] ?? pos) : pos);
@@ -156,13 +97,13 @@ export class FinderResult {
     }
 }
 
-class Finder {
-    items: FzfItem[];
-    selector: Selector<FzfItem>;
-    filter_opt: FzfOptions<FzfItem>;
-    filter: Fzf<FzfItem[]>;
+class LegacyFinder {
+    items: FzfItemBase[];
+    selector: Selector<FzfItemBase>;
+    filter_opt: FzfOptions<FzfItemBase>;
+    filter: Fzf<FzfItemBase[]>;
 
-    constructor(items: FzfItem[]) {
+    constructor(items: FzfItemBase[]) {
         this.items = items;
         this.selector = (item) => item.normalized;
         this.filter_opt = {
@@ -172,29 +113,29 @@ class Finder {
         };
         this.filter = new Fzf(items, this.filter_opt);
     }
-    filt(value: string): FzfResultItem<FzfItem>[] {
+    filt(value: string): FzfResultItem<FzfItemBase>[] {
         return this.filter.find(value);
     }
 }
 
-export class CustomFzf {
-    default_finder: Finder;
-    finder_map: Map<string, Finder>;
-    default_entries: FinderResult[];
-    private _dirty: FinderResult[] = [];
+export class CustomFzf implements IFzfMatcher {
+    default_finder: LegacyFinder;
+    finder_map: Map<string, LegacyFinder>;
+    default_entries: LegacyFinderResult[];
+    private _dirty: LegacyFinderResult[] = [];
     private _indexTimer: ReturnType<typeof setTimeout> | null = null;
     private _disposed = false;
 
     constructor(itemList: string[]) {
-        const fzfList: FzfItem[] = [];
+        const fzfList: FzfItemBase[] = [];
         for (const [idx, item] of itemList.entries()) {
             const { normalized, indexMap } = NormalizeNameWithMap(item);
             fzfList.push({ index: idx, name: item, normalized, indexMap });
         }
-        this.default_finder = new Finder(fzfList);
+        this.default_finder = new LegacyFinder(fzfList);
 
         // initialize the fzf map to pre-filter list to search, staggered one letter per tick
-        this.finder_map = new Map<string, Finder>();
+        this.finder_map = new Map<string, LegacyFinder>();
         // alphabet sorted by occurrence frequency.
         const alphabet = [...'qxzjvwfpbycldgkmhutrsnoiea'];
         let nextIdx = 0;
@@ -206,7 +147,7 @@ export class CustomFzf {
             const a = alphabet[nextIdx++];
             const entries = this.default_finder.filt(a);
             const items = ToItemList(entries);
-            this.finder_map.set(a, new Finder(items));
+            this.finder_map.set(a, new LegacyFinder(items));
             if (nextIdx < alphabet.length) {
                 this._indexTimer = setTimeout(buildNext, 0);
             } else {
@@ -214,7 +155,7 @@ export class CustomFzf {
             }
         };
         this._indexTimer = setTimeout(buildNext, 0);
-        this.default_entries = fzfList.map((item) => new FinderResult(item));
+        this.default_entries = fzfList.map((item) => new LegacyFinderResult(item));
     }
     dispose(): void {
         this._disposed = true;
@@ -223,8 +164,7 @@ export class CustomFzf {
             this._indexTimer = null;
         }
     }
-    getFinder(input: string): Finder {
-        // find suitable finder to search
+    getFinder(input: string): LegacyFinder {
         const lowerInput = input.toLowerCase();
         for (const [k, finder] of this.finder_map) {
             if (lowerInput.includes(k)) {
@@ -233,10 +173,7 @@ export class CustomFzf {
         }
         return this.default_finder;
     }
-    // Customized extended search. There are some features inside original
-    // extended search that we would like to remove. Also, this helps further
-    // customize.
-    extendedFind(input: string, limit = 1000): FinderResult[] {
+    extendedFind(input: string, limit = 1000): LegacyFinderResult[] {
         const finder = this.getFinder(input);
         const terms = BuildTerms(input);
         if (terms.length == 0) {
@@ -271,14 +208,13 @@ export class CustomFzf {
         });
         return filtered_entries.slice(0, limit);
     }
-    find(value: string): FinderResult[] {
+    find(value: string): LegacyFinderResult[] {
         const terms = BuildTerms(value);
         const entries = this.extendedFind(value);
         if (!entries || entries.length === 0) {
             return [];
         }
 
-        // For single-term queries, extendedFind already scored with basicMatch on the exact term
         if (terms.length === 1) {
             for (const entry of entries) {
                 entry.basic_score = entry.score;
@@ -288,7 +224,6 @@ export class CustomFzf {
 
         const itemList = ToItemList(entries);
 
-        // add basic match score
         const basic_fzf = new Fzf(itemList, {
             casing: "case-insensitive",
             selector: (item) => item.normalized,
@@ -313,7 +248,6 @@ export class CustomFzf {
             console.log("unmatched basic entries item");
         }
 
-        // sort by extended match score and basic match score
         entries.sort((a, b) => {
             if (a.score != b.score) {
                 return b.score - a.score;

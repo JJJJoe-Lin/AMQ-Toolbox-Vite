@@ -1,4 +1,6 @@
-import { CustomFzf, NormalizeName } from './fzf';
+import { NormalizeName } from './fzf/common';
+import type { IFzfMatcher } from './fzf/common';
+import { CustomFzfV2 } from './fzf_v2';
 
 declare global {
     interface JQuery {
@@ -25,7 +27,7 @@ export interface FzfAmqAwesompleteOptions {
     maxItems?: number;
     autoFirst?: boolean;
     filter?: (text: string, input: string) => boolean;
-    customFzf?: CustomFzf;
+    customFzf?: IFzfMatcher;
 }
 
 export interface FzfAmqAwesompleteInstance {
@@ -41,7 +43,7 @@ export interface FzfAmqAwesompleteInstance {
     searchId: number;
     currentSubList: unknown;
     o: FzfAmqAwesompleteOptions;
-    customFzf: CustomFzf;
+    customFzf: IFzfMatcher;
     currentQuery: string;
     suggestions: AwesompleteSuggestion[];
     once_disable_evaluate?: boolean;
@@ -101,7 +103,7 @@ export function FzfAmqAwesomplete(
     this.currentSubList = null;
     this.o = o;
 
-    this.customFzf = o.customFzf ?? new CustomFzf(this.o.list);
+    this.customFzf = o.customFzf ?? new CustomFzfV2(this.o.list);
 
     this.currentQuery = "";
     this.$ul = $(this.ul);

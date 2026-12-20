@@ -1,6 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { CustomFzf } from '../src/fzf.ts';
+import { CustomFzfV2 as CustomFzf } from '../src/fzf_v2.ts';
 import {
     FzfAmqAwesomplete,
     FzfEvaluate,
@@ -246,32 +246,36 @@ describe('CustomFzf', () => {
         });
     });
 
-    describe('pre-filtered finder_map', () => {
-        it('populates finder_map asynchronously, matches uppercase queries, and returns consistent results', async () => {
-            const fzf = new CustomFzf(SAMPLE_TITLES);
-            const before = fzf.find('sword').map((e) => e.item.name);
+    describe('chunk query cache', () => {
+        it('caches incremental queries and returns identical results to a cold search', () => {
+            const warm = new CustomFzf(SAMPLE_TITLES);
+            const cold = new CustomFzf(SAMPLE_TITLES);
 
-            const deadline = Date.now() + 1000;
-            while (fzf.finder_map.size < 26 && Date.now() < deadline) {
-                await new Promise((resolve) => setTimeout(resolve, 10));
-            }
+            // Simulate incremental typing: s -> sw -> swo -> swor -> sword
+            warm.find('s');
+            warm.find('sw');
+            warm.find('swo');
+            warm.find('swor');
+            const warmRes = warm.find('sword').map((e) => ({ name: e.item.name, score: e.score }));
+            const coldRes = cold.find('sword').map((e) => ({ name: e.item.name, score: e.score }));
 
-            assert.equal(fzf.finder_map.size, 26);
-            assert.notEqual(fzf.getFinder('sword'), fzf.default_finder);
-            assert.equal(fzf.getFinder('SWORD'), fzf.getFinder('sword'));
+            assert.deepEqual(warmRes, coldRes);
+            assert.ok(warm.cache.size > 0);
+            assert.ok(warm.cache.lookup(0, 'sword') !== undefined);
 
-            const after = fzf.find('sword').map((e) => e.item.name);
-            assert.deepEqual(after, before);
+            // Backspace (exact hit) and suffix narrowing
+            const warmSwo = warm.find('swo').map((e) => e.item.name);
+            const coldSwo = new CustomFzf(SAMPLE_TITLES).find('swo').map((e) => e.item.name);
+            assert.deepEqual(warmSwo, coldSwo);
         });
 
-        it('stops background indexing when dispose() is called', async () => {
+        it('clears cached bitmaps when dispose() is called', () => {
             const fzf = new CustomFzf(SAMPLE_TITLES);
-            fzf.dispose();
-            const sizeAfterDispose = fzf.finder_map.size;
+            fzf.find('sword');
+            assert.ok(fzf.cache.size > 0);
 
-            await new Promise((resolve) => setTimeout(resolve, 30));
-            assert.equal(fzf.finder_map.size, sizeAfterDispose);
-            assert.equal(sizeAfterDispose, 0);
+            fzf.dispose();
+            assert.equal(fzf.cache.size, 0);
         });
     });
 

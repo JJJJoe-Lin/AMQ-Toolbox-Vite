@@ -14,7 +14,7 @@
 // ==/UserScript==
 
 (function() {
-	// \0./main-DgY3BdCk.js
+	// \0./main-nv8J8Cj7.js
 	var Container = class {
 		self;
 		name;
@@ -1085,7 +1085,7 @@
 		const upperChar = lowerChar.toUpperCase();
 		for (let i = ranges[lowerChar][0]; i <= ranges[lowerChar][1]; ++i) normalized[i] = i % 2 === 0 ? upperChar : lowerChar;
 	}
-	function normalizeRune(rune) {
+	function normalizeRune$1(rune) {
 		if (rune < 192 || rune > 8580) return rune;
 		const normalizedChar = normalized[rune];
 		if (normalizedChar !== void 0) return normalizedChar.codePointAt(0);
@@ -1100,10 +1100,10 @@
 	function maxInt16(num1, num2) {
 		return num1 > num2 ? num1 : num2;
 	}
-	var strToRunes = (str) => str.split("").map((s) => s.codePointAt(0));
+	var strToRunes$1 = (str) => str.split("").map((s) => s.codePointAt(0));
 	var whitespaceRunes = new Set(" \f\n\r	\v\xA0 \u2028\u2029  　﻿".split("").map((v) => v.codePointAt(0)));
 	for (let codePoint = " ".codePointAt(0); codePoint <= " ".codePointAt(0); codePoint++) whitespaceRunes.add(codePoint);
-	var MAX_ASCII = "".codePointAt(0);
+	var MAX_ASCII$1 = "".codePointAt(0);
 	var CAPITAL_A_RUNE = "A".codePointAt(0);
 	var CAPITAL_Z_RUNE = "Z".codePointAt(0);
 	var SMALL_A_RUNE = "a".codePointAt(0);
@@ -1114,14 +1114,14 @@
 		if (forward) return index;
 		return max - index - 1;
 	}
-	var SCORE_MATCH = 16;
-	var SCORE_GAP_START = -3;
+	var SCORE_MATCH$1 = 16;
+	var SCORE_GAP_START$1 = -3;
 	var SCORE_GAP_EXTENTION = -1;
-	var BONUS_BOUNDARY = SCORE_MATCH / 2;
-	var BONUS_NON_WORD = SCORE_MATCH / 2;
-	var BONUS_CAMEL_123 = 7;
-	var BONUS_CONSECUTIVE = 4;
-	var BONUS_FIRST_CHAR_MULTIPLIER = 2;
+	var BONUS_BOUNDARY$1 = SCORE_MATCH$1 / 2;
+	var BONUS_NON_WORD$1 = SCORE_MATCH$1 / 2;
+	var BONUS_CAMEL_123$1 = 7;
+	var BONUS_CONSECUTIVE$1 = 4;
+	var BONUS_FIRST_CHAR_MULTIPLIER$1 = 2;
 	function createPosSet(withPos) {
 		if (withPos) return /* @__PURE__ */ new Set();
 		return null;
@@ -1146,7 +1146,7 @@
 		else if (rune >= NUMERAL_ZERO_RUNE && rune <= NUMERAL_NINE_RUNE) return 4;
 		else return 0;
 	}
-	function charClassOfNonAscii(rune) {
+	function charClassOfNonAscii$1(rune) {
 		const char = String.fromCodePoint(rune);
 		if (char !== char.toUpperCase()) return 1;
 		else if (char !== char.toLowerCase()) return 2;
@@ -1154,19 +1154,19 @@
 		else if (char.match(/\p{Letter}/gu) !== null) return 3;
 		return 0;
 	}
-	function charClassOf(rune) {
-		if (rune <= MAX_ASCII) return charClassOfAscii(rune);
-		return charClassOfNonAscii(rune);
+	function charClassOf$1(rune) {
+		if (rune <= MAX_ASCII$1) return charClassOfAscii(rune);
+		return charClassOfNonAscii$1(rune);
 	}
-	function bonusFor(prevClass, currClass) {
-		if (prevClass === 0 && currClass !== 0) return BONUS_BOUNDARY;
-		else if (prevClass === 1 && currClass === 2 || prevClass !== 4 && currClass === 4) return BONUS_CAMEL_123;
-		else if (currClass === 0) return BONUS_NON_WORD;
+	function bonusFor$1(prevClass, currClass) {
+		if (prevClass === 0 && currClass !== 0) return BONUS_BOUNDARY$1;
+		else if (prevClass === 1 && currClass === 2 || prevClass !== 4 && currClass === 4) return BONUS_CAMEL_123$1;
+		else if (currClass === 0) return BONUS_NON_WORD$1;
 		return 0;
 	}
 	function bonusAt(input, idx) {
-		if (idx === 0) return BONUS_BOUNDARY;
-		return bonusFor(charClassOf(input[idx - 1]), charClassOf(input[idx]));
+		if (idx === 0) return BONUS_BOUNDARY$1;
+		return bonusFor$1(charClassOf$1(input[idx - 1]), charClassOf$1(input[idx]));
 	}
 	function trySkip(input, caseSensitive, char, from) {
 		let rest = input.slice(from);
@@ -1184,7 +1184,7 @@
 		for (const rune of runes) if (rune >= 128) return false;
 		return true;
 	}
-	function asciiFuzzyIndex(input, pattern, caseSensitive) {
+	function asciiFuzzyIndex$1(input, pattern, caseSensitive) {
 		if (!isAscii(input)) return 0;
 		if (!isAscii(pattern)) return -1;
 		let firstIdx = 0, idx = 0;
@@ -1196,7 +1196,7 @@
 		}
 		return firstIdx;
 	}
-	var fuzzyMatchV2 = (caseSensitive, normalize, forward, input, pattern, withPos, slab2) => {
+	var fuzzyMatchV2$1 = (caseSensitive, normalize, forward, input, pattern, withPos, slab2) => {
 		const M = pattern.length;
 		if (M === 0) return [{
 			start: 0,
@@ -1204,8 +1204,8 @@
 			score: 0
 		}, createPosSet(withPos)];
 		const N = input.length;
-		if (slab2 !== null && N * M > slab2.i16.length) return fuzzyMatchV1(caseSensitive, normalize, forward, input, pattern, withPos);
-		const idx = asciiFuzzyIndex(input, pattern, caseSensitive);
+		if (slab2 !== null && N * M > slab2.i16.length) return fuzzyMatchV1$1(caseSensitive, normalize, forward, input, pattern, withPos);
+		const idx = asciiFuzzyIndex$1(input, pattern, caseSensitive);
 		if (idx < 0) return [{
 			start: -1,
 			end: -1,
@@ -1226,16 +1226,16 @@
 		let H0sub = H0.subarray(idx).subarray(0, Tsub.length), C0sub = C0.subarray(idx).subarray(0, Tsub.length), Bsub = B.subarray(idx).subarray(0, Tsub.length);
 		for (let [off, char] of Tsub.entries()) {
 			let charClass = null;
-			if (char <= MAX_ASCII) {
+			if (char <= MAX_ASCII$1) {
 				charClass = charClassOfAscii(char);
 				if (!caseSensitive && charClass === 2) char += 32;
 			} else {
-				charClass = charClassOfNonAscii(char);
+				charClass = charClassOfNonAscii$1(char);
 				if (!caseSensitive && charClass === 2) char = String.fromCodePoint(char).toLowerCase().codePointAt(0);
-				if (normalize) char = normalizeRune(char);
+				if (normalize) char = normalizeRune$1(char);
 			}
 			Tsub[off] = char;
-			const bonus = bonusFor(prevCharClass, charClass);
+			const bonus = bonusFor$1(prevCharClass, charClass);
 			Bsub[off] = bonus;
 			prevCharClass = charClass;
 			if (char === pchar) {
@@ -1247,18 +1247,18 @@
 				lastIdx = idx + off;
 			}
 			if (char === pchar0) {
-				const score = SCORE_MATCH + bonus * BONUS_FIRST_CHAR_MULTIPLIER;
+				const score = SCORE_MATCH$1 + bonus * BONUS_FIRST_CHAR_MULTIPLIER$1;
 				H0sub[off] = score;
 				C0sub[off] = 1;
 				if (M === 1 && (forward && score > maxScore || !forward && score >= maxScore)) {
 					maxScore = score;
 					maxScorePos = idx + off;
-					if (forward && bonus === BONUS_BOUNDARY) break;
+					if (forward && bonus === BONUS_BOUNDARY$1) break;
 				}
 				inGap = false;
 			} else {
 				if (inGap) H0sub[off] = maxInt16(prevH0 + SCORE_GAP_EXTENTION, 0);
-				else H0sub[off] = maxInt16(prevH0 + SCORE_GAP_START, 0);
+				else H0sub[off] = maxInt16(prevH0 + SCORE_GAP_START$1, 0);
 				C0sub[off] = 0;
 				inGap = true;
 			}
@@ -1303,13 +1303,13 @@
 				const col = off2 + f;
 				let s1 = 0, s2 = 0, consecutive = 0;
 				if (inGap2) s2 = Hleft[off2] + SCORE_GAP_EXTENTION;
-				else s2 = Hleft[off2] + SCORE_GAP_START;
+				else s2 = Hleft[off2] + SCORE_GAP_START$1;
 				if (pchar2 === char) {
-					s1 = Hdiag[off2] + SCORE_MATCH;
+					s1 = Hdiag[off2] + SCORE_MATCH$1;
 					let b = Bsub2[off2];
 					consecutive = Cdiag[off2] + 1;
-					if (b === BONUS_BOUNDARY) consecutive = 1;
-					else if (consecutive > 1) b = maxInt16(b, maxInt16(BONUS_CONSECUTIVE, B[col - consecutive + 1]));
+					if (b === BONUS_BOUNDARY$1) consecutive = 1;
+					else if (consecutive > 1) b = maxInt16(b, maxInt16(BONUS_CONSECUTIVE$1, B[col - consecutive + 1]));
 					if (s1 + b < s2) {
 						s1 += Bsub2[off2];
 						consecutive = 0;
@@ -1351,36 +1351,36 @@
 			score: maxScore
 		}, pos];
 	};
-	function calculateScore(caseSensitive, normalize, text, pattern, sidx, eidx, withPos) {
+	function calculateScore$1(caseSensitive, normalize, text, pattern, sidx, eidx, withPos) {
 		let pidx = 0, score = 0, inGap = false, consecutive = 0, firstBonus = toShort(0);
 		const pos = createPosSet(withPos);
 		let prevCharClass = 0;
-		if (sidx > 0) prevCharClass = charClassOf(text[sidx - 1]);
+		if (sidx > 0) prevCharClass = charClassOf$1(text[sidx - 1]);
 		for (let idx = sidx; idx < eidx; idx++) {
 			let rune = text[idx];
-			const charClass = charClassOf(rune);
+			const charClass = charClassOf$1(rune);
 			if (!caseSensitive) {
 				if (rune >= CAPITAL_A_RUNE && rune <= CAPITAL_Z_RUNE) rune += 32;
-				else if (rune > MAX_ASCII) rune = String.fromCodePoint(rune).toLowerCase().codePointAt(0);
+				else if (rune > MAX_ASCII$1) rune = String.fromCodePoint(rune).toLowerCase().codePointAt(0);
 			}
-			if (normalize) rune = normalizeRune(rune);
+			if (normalize) rune = normalizeRune$1(rune);
 			if (rune === pattern[pidx]) {
 				if (withPos && pos !== null) pos.add(idx);
-				score += SCORE_MATCH;
-				let bonus = bonusFor(prevCharClass, charClass);
+				score += SCORE_MATCH$1;
+				let bonus = bonusFor$1(prevCharClass, charClass);
 				if (consecutive === 0) firstBonus = bonus;
 				else {
-					if (bonus === BONUS_BOUNDARY) firstBonus = bonus;
-					bonus = maxInt16(maxInt16(bonus, firstBonus), BONUS_CONSECUTIVE);
+					if (bonus === BONUS_BOUNDARY$1) firstBonus = bonus;
+					bonus = maxInt16(maxInt16(bonus, firstBonus), BONUS_CONSECUTIVE$1);
 				}
-				if (pidx === 0) score += bonus * BONUS_FIRST_CHAR_MULTIPLIER;
+				if (pidx === 0) score += bonus * BONUS_FIRST_CHAR_MULTIPLIER$1;
 				else score += bonus;
 				inGap = false;
 				consecutive++;
 				pidx++;
 			} else {
 				if (inGap) score += SCORE_GAP_EXTENTION;
-				else score += SCORE_GAP_START;
+				else score += SCORE_GAP_START$1;
 				inGap = true;
 				consecutive = 0;
 				firstBonus = 0;
@@ -1389,13 +1389,13 @@
 		}
 		return [score, pos];
 	}
-	var fuzzyMatchV1 = (caseSensitive, normalize, forward, text, pattern, withPos, slab2) => {
+	var fuzzyMatchV1$1 = (caseSensitive, normalize, forward, text, pattern, withPos, slab2) => {
 		if (pattern.length === 0) return [{
 			start: 0,
 			end: 0,
 			score: 0
 		}, null];
-		if (asciiFuzzyIndex(text, pattern, caseSensitive) < 0) return [{
+		if (asciiFuzzyIndex$1(text, pattern, caseSensitive) < 0) return [{
 			start: -1,
 			end: -1,
 			score: 0
@@ -1407,9 +1407,9 @@
 			let rune = text[indexAt(index, lenRunes, forward)];
 			if (!caseSensitive) {
 				if (rune >= CAPITAL_A_RUNE && rune <= CAPITAL_Z_RUNE) rune += 32;
-				else if (rune > MAX_ASCII) rune = String.fromCodePoint(rune).toLowerCase().codePointAt(0);
+				else if (rune > MAX_ASCII$1) rune = String.fromCodePoint(rune).toLowerCase().codePointAt(0);
 			}
-			if (normalize) rune = normalizeRune(rune);
+			if (normalize) rune = normalizeRune$1(rune);
 			const pchar = pattern[indexAt(pidx, lenPattern, forward)];
 			if (rune === pchar) {
 				if (sidx < 0) sidx = index;
@@ -1426,7 +1426,7 @@
 				let rune = text[indexAt(index, lenRunes, forward)];
 				if (!caseSensitive) {
 					if (rune >= CAPITAL_A_RUNE && rune <= CAPITAL_Z_RUNE) rune += 32;
-					else if (rune > MAX_ASCII) rune = String.fromCodePoint(rune).toLowerCase().codePointAt(0);
+					else if (rune > MAX_ASCII$1) rune = String.fromCodePoint(rune).toLowerCase().codePointAt(0);
 				}
 				const pchar = pattern[indexAt(pidx, lenPattern, forward)];
 				if (rune === pchar) {
@@ -1442,7 +1442,7 @@
 				sidx = lenRunes - eidx;
 				eidx = lenRunes - sidxTemp;
 			}
-			const [score, pos] = calculateScore(caseSensitive, normalize, text, pattern, sidx, eidx, withPos);
+			const [score, pos] = calculateScore$1(caseSensitive, normalize, text, pattern, sidx, eidx, withPos);
 			return [{
 				start: sidx,
 				end: eidx,
@@ -1468,7 +1468,7 @@
 			end: -1,
 			score: 0
 		}, null];
-		if (asciiFuzzyIndex(text, pattern, caseSensitive) < 0) return [{
+		if (asciiFuzzyIndex$1(text, pattern, caseSensitive) < 0) return [{
 			start: -1,
 			end: -1,
 			score: 0
@@ -1480,9 +1480,9 @@
 			let rune = text[index_];
 			if (!caseSensitive) {
 				if (rune >= CAPITAL_A_RUNE && rune <= CAPITAL_Z_RUNE) rune += 32;
-				else if (rune > MAX_ASCII) rune = String.fromCodePoint(rune).toLowerCase().codePointAt(0);
+				else if (rune > MAX_ASCII$1) rune = String.fromCodePoint(rune).toLowerCase().codePointAt(0);
 			}
-			if (normalize) rune = normalizeRune(rune);
+			if (normalize) rune = normalizeRune$1(rune);
 			const pidx_ = indexAt(pidx, lenPattern, forward);
 			if (pattern[pidx_] === rune) {
 				if (pidx_ === 0) bonus = bonusAt(text, index_);
@@ -1492,7 +1492,7 @@
 						bestPos = index;
 						bestBonus = bonus;
 					}
-					if (bonus === BONUS_BOUNDARY) break;
+					if (bonus === BONUS_BOUNDARY$1) break;
 					index -= pidx - 1;
 					pidx = 0;
 					bonus = 0;
@@ -1512,7 +1512,7 @@
 				sidx = lenRunes - (bestPos + 1);
 				eidx = lenRunes - (bestPos - lenPattern + 1);
 			}
-			const [score] = calculateScore(caseSensitive, normalize, text, pattern, sidx, eidx, false);
+			const [score] = calculateScore$1(caseSensitive, normalize, text, pattern, sidx, eidx, false);
 			return [{
 				start: sidx,
 				end: eidx,
@@ -1525,15 +1525,15 @@
 			score: 0
 		}, null];
 	};
-	var SLAB_16_SIZE = 102400;
-	var SLAB_32_SIZE = 2048;
-	function makeSlab(size16, size32) {
+	var SLAB_16_SIZE$1 = 102400;
+	var SLAB_32_SIZE$1 = 2048;
+	function makeSlab$1(size16, size32) {
 		return {
 			i16: new Int16Array(size16),
 			i32: new Int32Array(size32)
 		};
 	}
-	var slab = makeSlab(SLAB_16_SIZE, SLAB_32_SIZE);
+	var slab = makeSlab$1(SLAB_16_SIZE$1, SLAB_32_SIZE$1);
 	var buildPatternForBasicMatch = (query, casing, normalize) => {
 		let caseSensitive = false;
 		switch (casing) {
@@ -1547,8 +1547,8 @@
 				query = query.toLowerCase();
 				caseSensitive = false;
 		}
-		let queryRunes = strToRunes(query);
-		if (normalize) queryRunes = queryRunes.map(normalizeRune);
+		let queryRunes = strToRunes$1(query);
+		if (normalize) queryRunes = queryRunes.map(normalizeRune$1);
 		return {
 			queryRunes,
 			caseSensitive
@@ -1606,13 +1606,13 @@
 				...optionsTuple[0]
 			};
 			this.items = list;
-			this.runesList = list.map((item) => strToRunes(this.opts.selector(item).normalize()));
+			this.runesList = list.map((item) => strToRunes$1(this.opts.selector(item).normalize()));
 			this.algoFn = exactMatchNaive;
 			switch (this.opts.fuzzy) {
 				case "v2":
-					this.algoFn = fuzzyMatchV2;
+					this.algoFn = fuzzyMatchV2$1;
 					break;
-				case "v1": this.algoFn = fuzzyMatchV1;
+				case "v1": this.algoFn = fuzzyMatchV1$1;
 			}
 		}
 	};
@@ -1743,11 +1743,6 @@
 	function NormalizeName(name) {
 		return NormalizeNameWithMap(name).normalized;
 	}
-	function ToItemList(fzf_entries) {
-		const items = [];
-		for (const entry of fzf_entries) items.push(entry.item);
-		return items;
-	}
 	function BuildTerms(input) {
 		input = input.trim();
 		if (input.length === 0) return [];
@@ -1756,7 +1751,12 @@
 		for (let i = 0; i < terms.length; ++i) terms[i] = terms[i].replace(/\t/g, " ");
 		return terms;
 	}
-	var FinderResult = class {
+	function ToItemList(fzf_entries) {
+		const items = [];
+		for (const entry of fzf_entries) items.push(entry.item);
+		return items;
+	}
+	var LegacyFinderResult = class {
 		item;
 		positions;
 		start;
@@ -1818,7 +1818,7 @@
 			return (score - bad_score) / (good_score - bad_score);
 		}
 	};
-	var Finder = class {
+	var LegacyFinder = class {
 		items;
 		selector;
 		filter_opt;
@@ -1855,7 +1855,7 @@
 					indexMap
 				});
 			}
-			this.default_finder = new Finder(fzfList);
+			this.default_finder = new LegacyFinder(fzfList);
 			this.finder_map = /* @__PURE__ */ new Map();
 			const alphabet = [..."qxzjvwfpbycldgkmhutrsnoiea"];
 			let nextIdx = 0;
@@ -1866,12 +1866,12 @@
 				}
 				const a = alphabet[nextIdx++];
 				const items = ToItemList(this.default_finder.filt(a));
-				this.finder_map.set(a, new Finder(items));
+				this.finder_map.set(a, new LegacyFinder(items));
 				if (nextIdx < alphabet.length) this._indexTimer = setTimeout(buildNext, 0);
 				else this._indexTimer = null;
 			};
 			this._indexTimer = setTimeout(buildNext, 0);
-			this.default_entries = fzfList.map((item) => new FinderResult(item));
+			this.default_entries = fzfList.map((item) => new LegacyFinderResult(item));
 		}
 		dispose() {
 			this._disposed = true;
@@ -1946,6 +1946,702 @@
 			return entries;
 		}
 	};
+	var CHAR_CLASS_COUNT = 7;
+	var DELIMITER_CHARS = "/,:;|";
+	var MAX_ASCII = 127;
+	var CAPITAL_A = 65;
+	var CAPITAL_Z = 90;
+	var SMALL_A = 97;
+	var SMALL_Z = 122;
+	var DIGIT_0 = 48;
+	var DIGIT_9 = 57;
+	var ASCII_CHAR_CLASSES = /* @__PURE__ */ new Uint8Array(128);
+	for (let c = 0; c <= MAX_ASCII; c++) {
+		let cls = 1;
+		if (c >= SMALL_A && c <= SMALL_Z) cls = 3;
+		else if (c >= CAPITAL_A && c <= CAPITAL_Z) cls = 4;
+		else if (c >= DIGIT_0 && c <= DIGIT_9) cls = 6;
+		else if (c === 32 || c >= 9 && c <= 13) cls = 0;
+		else if (DELIMITER_CHARS.includes(String.fromCharCode(c))) cls = 2;
+		ASCII_CHAR_CLASSES[c] = cls;
+	}
+	var SPECIAL_NORMALIZED_RUNES = {
+		216: 79,
+		223: 115,
+		248: 111,
+		272: 68,
+		273: 100,
+		294: 72,
+		295: 104,
+		305: 105,
+		321: 76,
+		322: 108,
+		358: 84,
+		359: 116,
+		383: 115
+	};
+	var normalizedRuneCache = /* @__PURE__ */ new Map();
+	/**
+	* Normalize Latin diacritics (e.g. É -> E, Ō -> O, ç -> c, ł -> l, ø -> o) while
+	* leaving non-Latin scripts (such as Japanese kana/kanji including dakuten) intact.
+	*/
+	function normalizeRune(rune) {
+		if (rune <= MAX_ASCII) return rune;
+		const cached = normalizedRuneCache.get(rune);
+		if (cached !== void 0) return cached;
+		let result = SPECIAL_NORMALIZED_RUNES[rune];
+		if (result === void 0) {
+			const stripped = String.fromCharCode(rune).normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+			if (stripped.length === 1 && stripped.charCodeAt(0) <= MAX_ASCII) result = stripped.charCodeAt(0);
+			else result = rune;
+		}
+		normalizedRuneCache.set(rune, result);
+		return result;
+	}
+	function computeBonus(prevClass, currClass) {
+		if (currClass > 2) switch (prevClass) {
+			case 0: return 10;
+			case 2: return 9;
+			case 1: return 8;
+		}
+		if (prevClass === 3 && currClass === 4 || prevClass !== 6 && currClass === 6) return 7;
+		if (currClass === 1 || currClass === 2) return 8;
+		if (currClass === 0) return 10;
+		return 0;
+	}
+	var BONUS_MATRIX = /* @__PURE__ */ new Int16Array(49);
+	for (let prev = 0; prev < CHAR_CLASS_COUNT; prev++) for (let curr = 0; curr < CHAR_CLASS_COUNT; curr++) BONUS_MATRIX[prev * CHAR_CLASS_COUNT + curr] = computeBonus(prev, curr);
+	function bonusFor(prevClass, currClass) {
+		return BONUS_MATRIX[prevClass * CHAR_CLASS_COUNT + currClass];
+	}
+	function charClassOfNonAscii(rune) {
+		const ch = String.fromCodePoint(rune);
+		if (/\s/.test(ch)) return 0;
+		if (ch !== ch.toUpperCase()) return 3;
+		if (ch !== ch.toLowerCase()) return 4;
+		if (/\p{Number}/u.test(ch)) return 6;
+		if (/\p{Letter}/u.test(ch)) return 5;
+		return 1;
+	}
+	function charClassOf(rune) {
+		if (rune <= MAX_ASCII) return ASCII_CHAR_CLASSES[rune];
+		return charClassOfNonAscii(rune);
+	}
+	function strToRunes(str) {
+		const len = str.length;
+		const runes = new Int32Array(len);
+		for (let i = 0; i < len; i++) runes[i] = str.charCodeAt(i);
+		return runes;
+	}
+	function normalizePatternRunes(pattern, caseSensitive, normalize) {
+		if (!normalize && caseSensitive) return pattern;
+		let needsCopy = false;
+		for (let i = 0; i < pattern.length; i++) {
+			const r = pattern[i];
+			if (normalize && r > MAX_ASCII || !caseSensitive && r >= CAPITAL_A && r <= CAPITAL_Z) {
+				needsCopy = true;
+				break;
+			}
+		}
+		if (!needsCopy) return pattern;
+		const out = new Int32Array(pattern.length);
+		for (let i = 0; i < pattern.length; i++) {
+			let r = pattern[i];
+			if (!caseSensitive) r = toLowerRune(r);
+			if (normalize) {
+				r = normalizeRune(r);
+				if (!caseSensitive && r >= CAPITAL_A && r <= CAPITAL_Z) r += 32;
+			}
+			out[i] = r;
+		}
+		return out;
+	}
+	var SLAB_16_SIZE = 102400;
+	var SLAB_32_SIZE = 2048;
+	function makeSlab(size16 = SLAB_16_SIZE, size32 = SLAB_32_SIZE) {
+		return {
+			i16: new Int16Array(size16),
+			i32: new Int32Array(size32)
+		};
+	}
+	var NO_MATCH = {
+		start: -1,
+		end: -1,
+		score: 0,
+		positions: null
+	};
+	function trySkipAscii(input, caseSensitive, pchar, from) {
+		const n = input.length;
+		if (!caseSensitive && pchar >= SMALL_A && pchar <= SMALL_Z) {
+			const upper = pchar - 32;
+			for (let i = from; i < n; i++) {
+				const c = input[i];
+				if (c === pchar || c === upper) return i;
+			}
+			return -1;
+		}
+		for (let i = from; i < n; i++) if (input[i] === pchar) return i;
+		return -1;
+	}
+	function asciiFuzzyIndex(input, pattern, caseSensitive) {
+		const n = input.length;
+		for (let i = 0; i < n; i++) if (input[i] > MAX_ASCII) return 0;
+		const m = pattern.length;
+		for (let i = 0; i < m; i++) if (pattern[i] > MAX_ASCII) return -1;
+		let firstIdx = 0;
+		let idx = 0;
+		for (let pidx = 0; pidx < m; pidx++) {
+			idx = trySkipAscii(input, caseSensitive, pattern[pidx], idx);
+			if (idx < 0) return -1;
+			if (pidx === 0 && idx > 0) firstIdx = idx - 1;
+			idx++;
+		}
+		return firstIdx;
+	}
+	function toLowerRune(rune) {
+		if (rune <= MAX_ASCII) return rune >= CAPITAL_A && rune <= CAPITAL_Z ? rune + 32 : rune;
+		return String.fromCharCode(rune).toLowerCase().charCodeAt(0);
+	}
+	function transformRune(rune, caseSensitive, normalize) {
+		if (!caseSensitive) rune = toLowerRune(rune);
+		if (normalize && rune > MAX_ASCII) {
+			rune = normalizeRune(rune);
+			if (!caseSensitive && rune >= CAPITAL_A && rune <= CAPITAL_Z) rune += 32;
+		}
+		return rune;
+	}
+	function calculateScore(caseSensitive, normalize, input, pattern, sidx, eidx, withPos) {
+		let pidx = 0;
+		let score = 0;
+		let inGap = false;
+		let consecutive = 0;
+		let firstBonus = 0;
+		const positions = withPos ? /* @__PURE__ */ new Set() : null;
+		let prevClass = sidx > 0 ? charClassOf(input[sidx - 1]) : 0;
+		for (let idx = sidx; idx < eidx; idx++) {
+			let rune = input[idx];
+			const currClass = charClassOf(rune);
+			rune = transformRune(rune, caseSensitive, normalize);
+			if (rune === pattern[pidx]) {
+				if (positions !== null) positions.add(idx);
+				score += 16;
+				let bonus = bonusFor(prevClass, currClass);
+				if (consecutive === 0) firstBonus = bonus;
+				else {
+					if (bonus >= 8 && bonus > firstBonus) firstBonus = bonus;
+					bonus = Math.max(bonus, firstBonus, 4);
+				}
+				if (pidx === 0) score += bonus * 2;
+				else score += bonus;
+				inGap = false;
+				consecutive++;
+				pidx++;
+			} else {
+				score += inGap ? -1 : -3;
+				inGap = true;
+				consecutive = 0;
+				firstBonus = 0;
+			}
+			prevClass = currClass;
+		}
+		return {
+			start: sidx,
+			end: eidx,
+			score,
+			positions
+		};
+	}
+	/**
+	* Fallback linear-space fuzzy matcher (FuzzyMatchV1) used when N * M exceeds slab capacity.
+	*/
+	function fuzzyMatchV1(caseSensitive, normalize, forward, input, pattern, withPos) {
+		const M = pattern.length;
+		if (M === 0) return {
+			start: 0,
+			end: 0,
+			score: 0,
+			positions: withPos ? /* @__PURE__ */ new Set() : null
+		};
+		const normPattern = normalizePatternRunes(pattern, caseSensitive, normalize);
+		if (asciiFuzzyIndex(input, normPattern, caseSensitive) < 0) return NO_MATCH;
+		const N = input.length;
+		let pidx = 0;
+		let sidx = -1;
+		let eidx = -1;
+		for (let index = 0; index < N; index++) if (transformRune(input[forward ? index : N - index - 1], caseSensitive, normalize) === normPattern[forward ? pidx : M - pidx - 1]) {
+			if (sidx < 0) sidx = index;
+			pidx++;
+			if (pidx === M) {
+				eidx = index + 1;
+				break;
+			}
+		}
+		if (sidx >= 0 && eidx >= 0) {
+			pidx--;
+			for (let index = eidx - 1; index >= sidx; index--) if (transformRune(input[forward ? index : N - index - 1], caseSensitive, normalize) === normPattern[forward ? pidx : M - pidx - 1]) {
+				pidx--;
+				if (pidx < 0) {
+					sidx = index;
+					break;
+				}
+			}
+			if (!forward) {
+				const tmp = sidx;
+				sidx = N - eidx;
+				eidx = N - tmp;
+			}
+			return calculateScore(caseSensitive, normalize, input, normPattern, sidx, eidx, withPos);
+		}
+		return NO_MATCH;
+	}
+	/**
+	* Optimal Smith-Waterman fuzzy matcher (FuzzyMatchV2) ported from junegunn/fzf.
+	*/
+	function fuzzyMatchV2(caseSensitive, normalize, forward, input, pattern, withPos, slab) {
+		const M = pattern.length;
+		if (M === 0) return {
+			start: 0,
+			end: 0,
+			score: 0,
+			positions: withPos ? /* @__PURE__ */ new Set() : null
+		};
+		const N = input.length;
+		if (N < M) return NO_MATCH;
+		const normPattern = normalizePatternRunes(pattern, caseSensitive, normalize);
+		const needed16 = 3 * N + 2 * N * M;
+		if (slab !== null && needed16 > slab.i16.length) return fuzzyMatchV1(caseSensitive, normalize, forward, input, normPattern, withPos);
+		const idx = asciiFuzzyIndex(input, normPattern, caseSensitive);
+		if (idx < 0) return NO_MATCH;
+		let H0;
+		let C0;
+		let B;
+		let F;
+		let T;
+		let offset16 = 0;
+		if (slab !== null && slab.i16.length >= 3 * N && slab.i32.length >= M + N) {
+			H0 = slab.i16.subarray(0, N);
+			C0 = slab.i16.subarray(N, 2 * N);
+			B = slab.i16.subarray(2 * N, 3 * N);
+			offset16 = 3 * N;
+			F = slab.i32.subarray(0, M);
+			T = slab.i32.subarray(M, M + N);
+		} else {
+			H0 = new Int16Array(N);
+			C0 = new Int16Array(N);
+			B = new Int16Array(N);
+			F = new Int32Array(M);
+			T = new Int32Array(N);
+		}
+		let maxScore = 0;
+		let maxScorePos = 0;
+		let pidx = 0;
+		let lastIdx = 0;
+		const pchar0 = normPattern[0];
+		let pchar = pchar0;
+		let prevH0 = 0;
+		let prevClass = 0;
+		let inGap = false;
+		for (let pos = idx; pos < N; pos++) {
+			let ch = input[pos];
+			let currClass;
+			if (ch <= MAX_ASCII) {
+				currClass = ASCII_CHAR_CLASSES[ch];
+				if (!caseSensitive && currClass === 4) ch += 32;
+			} else {
+				currClass = charClassOfNonAscii(ch);
+				if (!caseSensitive && currClass === 4) ch = String.fromCharCode(ch).toLowerCase().charCodeAt(0);
+				if (normalize) {
+					ch = normalizeRune(ch);
+					if (!caseSensitive && ch >= CAPITAL_A && ch <= CAPITAL_Z) ch += 32;
+				}
+			}
+			T[pos] = ch;
+			const bonus = BONUS_MATRIX[prevClass * CHAR_CLASS_COUNT + currClass];
+			B[pos] = bonus;
+			prevClass = currClass;
+			if (ch === pchar) {
+				if (pidx < M) {
+					F[pidx] = pos;
+					pidx++;
+					pchar = normPattern[pidx < M ? pidx : M - 1];
+				}
+				lastIdx = pos;
+			}
+			if (ch === pchar0) {
+				const score = 16 + bonus * 2;
+				H0[pos] = score;
+				C0[pos] = 1;
+				if (M === 1 && (forward && score > maxScore || !forward && score >= maxScore)) {
+					maxScore = score;
+					maxScorePos = pos;
+					if (forward && bonus === 10) break;
+				}
+				inGap = false;
+			} else {
+				const nextH0 = prevH0 + (inGap ? -1 : -3);
+				H0[pos] = nextH0 > 0 ? nextH0 : 0;
+				C0[pos] = 0;
+				inGap = true;
+			}
+			prevH0 = H0[pos];
+		}
+		if (pidx !== M) return NO_MATCH;
+		if (M === 1) {
+			const positions = withPos ? /* @__PURE__ */ new Set([maxScorePos]) : null;
+			return {
+				start: maxScorePos,
+				end: maxScorePos + 1,
+				score: maxScore,
+				positions
+			};
+		}
+		const f0 = F[0];
+		const width = lastIdx - f0 + 1;
+		const matrixSize = width * M;
+		let H;
+		let C;
+		if (slab !== null && offset16 + 2 * matrixSize <= slab.i16.length) {
+			H = slab.i16.subarray(offset16, offset16 + matrixSize);
+			C = slab.i16.subarray(offset16 + matrixSize, offset16 + 2 * matrixSize);
+		} else {
+			H = new Int16Array(matrixSize);
+			C = new Int16Array(matrixSize);
+		}
+		for (let i = 0; i < width; i++) {
+			H[i] = H0[f0 + i];
+			C[i] = C0[f0 + i];
+		}
+		for (let rowIdx = 1; rowIdx < M; rowIdx++) {
+			const f = F[rowIdx];
+			const pcharRow = normPattern[rowIdx];
+			const rowOffset = rowIdx * width;
+			const prevRowOffset = rowOffset - width;
+			let inGapRow = false;
+			H[rowOffset + f - f0 - 1] = 0;
+			for (let col = f; col <= lastIdx; col++) {
+				const j0 = col - f0;
+				const curCell = rowOffset + j0;
+				const diagCell = prevRowOffset + j0 - 1;
+				let s1 = 0;
+				let consecutive = 0;
+				const s2 = H[curCell - 1] + (inGapRow ? -1 : -3);
+				if (T[col] === pcharRow) {
+					s1 = H[diagCell] + 16;
+					let b = B[col];
+					consecutive = C[diagCell] + 1;
+					if (consecutive > 1) {
+						const fb = B[col - consecutive + 1];
+						if (b >= 8 && b > fb) consecutive = 1;
+						else {
+							if (4 > b) b = 4;
+							if (fb > b) b = fb;
+						}
+					}
+					if (s1 + b < s2) {
+						s1 += B[col];
+						consecutive = 0;
+					} else s1 += b;
+				}
+				C[curCell] = consecutive;
+				inGapRow = s1 < s2;
+				const best = s1 > s2 ? s1 : s2;
+				const score = best > 0 ? best : 0;
+				H[curCell] = score;
+				if (rowIdx === M - 1 && (forward && score > maxScore || !forward && score >= maxScore)) {
+					maxScore = score;
+					maxScorePos = col;
+				}
+			}
+		}
+		const positions = withPos ? /* @__PURE__ */ new Set() : null;
+		let i = M - 1;
+		let j = maxScorePos;
+		let preferMatch = true;
+		while (true) {
+			const I = i * width;
+			const j0 = j - f0;
+			const s = H[I + j0];
+			const s1 = i > 0 && j >= F[i] ? H[I - width + j0 - 1] : 0;
+			const s2 = j > F[i] ? H[I + j0 - 1] : 0;
+			if (s > s1 && (s > s2 || s === s2 && preferMatch)) {
+				if (positions !== null) positions.add(j);
+				if (i === 0) break;
+				i--;
+			}
+			const nextRowIdx = I + width + j0 + 1;
+			preferMatch = C[I + j0] > 1 || nextRowIdx < matrixSize && C[nextRowIdx] > 0;
+			j--;
+		}
+		return {
+			start: j,
+			end: maxScorePos + 1,
+			score: maxScore,
+			positions
+		};
+	}
+	function createChunkBitmap() {
+		return /* @__PURE__ */ new Uint32Array(4);
+	}
+	function setBitmapBit(bitmap, index) {
+		bitmap[index >>> 5] |= 1 << (index & 31);
+	}
+	function isBitmapEmpty(bitmap) {
+		return (bitmap[0] | bitmap[1] | bitmap[2] | bitmap[3]) === 0;
+	}
+	var ChunkCache = class {
+		chunks = /* @__PURE__ */ new Map();
+		maxKeysPerChunk;
+		constructor(maxKeysPerChunk = 128) {
+			this.maxKeysPerChunk = maxKeysPerChunk;
+		}
+		lookup(chunkIdx, key) {
+			return this.chunks.get(chunkIdx)?.get(key);
+		}
+		/**
+		* Find the cached bitmap for the longest prefix or suffix of `key`.
+		* Because fuzzy matching is monotonic under substring extension, any item matching
+		* `key` is guaranteed to match every prefix and suffix of `key`.
+		*/
+		search(chunkIdx, key) {
+			const chunkMap = this.chunks.get(chunkIdx);
+			if (!chunkMap || key.length <= 1) return;
+			for (let len = key.length - 1; len >= 1; len--) {
+				const prefix = chunkMap.get(key.slice(0, len));
+				if (prefix !== void 0) return prefix;
+				const suffix = chunkMap.get(key.slice(key.length - len));
+				if (suffix !== void 0) return suffix;
+			}
+		}
+		add(chunkIdx, key, bitmap) {
+			if (key.length === 0) return;
+			let chunkMap = this.chunks.get(chunkIdx);
+			if (!chunkMap) {
+				chunkMap = /* @__PURE__ */ new Map();
+				this.chunks.set(chunkIdx, chunkMap);
+			}
+			if (chunkMap.has(key)) chunkMap.delete(key);
+			else if (chunkMap.size >= this.maxKeysPerChunk) {
+				const oldestKey = chunkMap.keys().next().value;
+				if (oldestKey !== void 0) chunkMap.delete(oldestKey);
+			}
+			chunkMap.set(key, bitmap);
+		}
+		clear() {
+			this.chunks.clear();
+		}
+		get size() {
+			let total = 0;
+			for (const chunkMap of this.chunks.values()) total += chunkMap.size;
+			return total;
+		}
+	};
+	var FinderResult = class {
+		item;
+		positions;
+		start;
+		end;
+		matched;
+		score;
+		basic_score;
+		touched;
+		constructor(item) {
+			this.item = item;
+			this.positions = /* @__PURE__ */ new Set();
+			this.start = item.name.length;
+			this.end = 0;
+			this.matched = 0;
+			this.score = 0;
+			this.basic_score = 0;
+			this.touched = false;
+		}
+		reset() {
+			this.positions.clear();
+			this.start = this.item.name.length;
+			this.end = 0;
+			this.matched = 0;
+			this.score = 0;
+			this.basic_score = 0;
+			this.touched = false;
+		}
+		merge(result) {
+			const indexMap = this.item.indexMap;
+			if (result.positions !== null) for (const pos of result.positions) this.positions.add(indexMap ? indexMap[pos] ?? pos : pos);
+			this.start = this.start < result.start ? this.start : result.start;
+			this.end = this.end > result.end ? this.end : result.end;
+			this.score += result.score;
+			if (result.score > 0) this.matched += 1;
+		}
+		getNormScore(value) {
+			return this.#normScore(value, this.score);
+		}
+		#goodScore(terms) {
+			const concat_value = terms.join("");
+			const token_count = terms.length;
+			const len = concat_value.length;
+			return 16 * len + 10 * (len - 1) + 10 * (token_count + 1);
+		}
+		#badScore(terms) {
+			const len = terms.join("").length;
+			return 16 * len + -3 * (len - 1);
+		}
+		#normScore(value, score) {
+			const terms = BuildTerms(value);
+			const good_score = this.#goodScore(terms);
+			const bad_score = this.#badScore(terms);
+			return (score - bad_score) / (good_score - bad_score);
+		}
+	};
+	var CustomFzfV2 = class {
+		items;
+		default_entries;
+		cache = new ChunkCache();
+		chunkCount;
+		slab = makeSlab();
+		_dirty = [];
+		constructor(itemList) {
+			const items = new Array(itemList.length);
+			const entries = new Array(itemList.length);
+			for (let idx = 0; idx < itemList.length; idx++) {
+				const name = itemList[idx];
+				const { normalized, indexMap } = NormalizeNameWithMap(name);
+				const item = {
+					index: idx,
+					name,
+					normalized,
+					indexMap,
+					runes: strToRunes(normalized)
+				};
+				items[idx] = item;
+				entries[idx] = new FinderResult(item);
+			}
+			this.items = items;
+			this.default_entries = entries;
+			this.chunkCount = Math.ceil(items.length / 128);
+		}
+		dispose() {
+			this.cache.clear();
+		}
+		matchTermInChunk(chunkIdx, termKey, pattern, candidateMask, saveToCache, outMask) {
+			outMask[0] = 0;
+			outMask[1] = 0;
+			outMask[2] = 0;
+			outMask[3] = 0;
+			const base = chunkIdx * 128;
+			const chunkLen = Math.min(128, this.items.length - base);
+			let anyMatched = false;
+			if (candidateMask !== null) for (let w = 0; w < 4; w++) {
+				let word = candidateMask[w];
+				while (word !== 0) {
+					const lowBit = word & -word;
+					const bit = 31 - Math.clz32(lowBit);
+					const localIdx = w << 5 | bit;
+					word ^= lowBit;
+					if (localIdx >= chunkLen) continue;
+					const itemIdx = base + localIdx;
+					const match = fuzzyMatchV2(false, true, true, this.items[itemIdx].runes, pattern, true, this.slab);
+					if (match.start >= 0) {
+						setBitmapBit(outMask, localIdx);
+						anyMatched = true;
+						this.recordMatch(itemIdx, match);
+					}
+				}
+			}
+			else for (let localIdx = 0; localIdx < chunkLen; localIdx++) {
+				const itemIdx = base + localIdx;
+				const match = fuzzyMatchV2(false, true, true, this.items[itemIdx].runes, pattern, true, this.slab);
+				if (match.start >= 0) {
+					setBitmapBit(outMask, localIdx);
+					anyMatched = true;
+					this.recordMatch(itemIdx, match);
+				}
+			}
+			if (saveToCache) this.cache.add(chunkIdx, termKey, new Uint32Array(outMask));
+			return anyMatched;
+		}
+		recordMatch(itemIdx, match) {
+			const target = this.default_entries[itemIdx];
+			if (!target.touched) {
+				target.touched = true;
+				this._dirty.push(target);
+			}
+			target.merge(match);
+		}
+		/**
+		* Multi-term fuzzy search using per-chunk bitmap caching (inspired by junegunn/fzf).
+		* Every space-separated term must match; scores and highlight positions are merged.
+		*/
+		extendedFind(input, limit = 1e3) {
+			const terms = BuildTerms(input);
+			if (terms.length === 0) return [];
+			for (const entry of this._dirty) entry.reset();
+			this._dirty.length = 0;
+			const patterns = terms.map((t) => normalizePatternRunes(strToRunes(t), false, true));
+			const cacheKeys = patterns.map((p) => String.fromCharCode(...p));
+			const activeMask = createChunkBitmap();
+			const nextMask = createChunkBitmap();
+			const intersectMask = createChunkBitmap();
+			for (let chunkIdx = 0; chunkIdx < this.chunkCount; chunkIdx++) {
+				const term0 = cacheKeys[0];
+				const exact0 = this.cache.lookup(chunkIdx, term0);
+				const candidate0 = exact0 ?? this.cache.search(chunkIdx, term0) ?? null;
+				if (candidate0 !== null && isBitmapEmpty(candidate0)) {
+					if (exact0 === void 0) this.cache.add(chunkIdx, term0, createChunkBitmap());
+					continue;
+				}
+				if (!this.matchTermInChunk(chunkIdx, term0, patterns[0], candidate0, exact0 === void 0, activeMask)) continue;
+				for (let t = 1; t < cacheKeys.length; t++) {
+					const termKey = cacheKeys[t];
+					const cachedMask = this.cache.lookup(chunkIdx, termKey) ?? this.cache.search(chunkIdx, termKey);
+					let maskToUse = activeMask;
+					if (cachedMask !== void 0) {
+						intersectMask[0] = activeMask[0] & cachedMask[0];
+						intersectMask[1] = activeMask[1] & cachedMask[1];
+						intersectMask[2] = activeMask[2] & cachedMask[2];
+						intersectMask[3] = activeMask[3] & cachedMask[3];
+						if (isBitmapEmpty(intersectMask)) break;
+						maskToUse = intersectMask;
+					}
+					if (!this.matchTermInChunk(chunkIdx, termKey, patterns[t], maskToUse, false, nextMask)) break;
+					activeMask[0] = nextMask[0];
+					activeMask[1] = nextMask[1];
+					activeMask[2] = nextMask[2];
+					activeMask[3] = nextMask[3];
+				}
+			}
+			const filtered_entries = this._dirty.filter((e) => e.matched === terms.length);
+			filtered_entries.sort((a, b) => {
+				if (a.score !== b.score) return b.score - a.score;
+				if (a.item.normalized.length !== b.item.normalized.length) return a.item.normalized.length - b.item.normalized.length;
+				return a.start - b.start;
+			});
+			return filtered_entries.slice(0, limit);
+		}
+		/**
+		* Full search: runs multi-term matching and, for multi-term queries, scores
+		* in-order concatenated matching directly with fuzzyMatchV2 as a tiebreaker.
+		*/
+		find(value) {
+			const terms = BuildTerms(value);
+			const entries = this.extendedFind(value);
+			if (entries.length === 0) return [];
+			if (terms.length === 1) {
+				for (const entry of entries) entry.basic_score = entry.score;
+				return entries;
+			}
+			const concatPattern = normalizePatternRunes(strToRunes(terms.join("")), false, true);
+			for (const entry of entries) {
+				const res = fuzzyMatchV2(false, true, true, entry.item.runes, concatPattern, false, this.slab);
+				entry.basic_score = res.start >= 0 ? res.score : 0;
+			}
+			entries.sort((a, b) => {
+				if (a.score !== b.score) return b.score - a.score;
+				if (a.basic_score !== b.basic_score) return b.basic_score - a.basic_score;
+				if (a.item.normalized.length !== b.item.normalized.length) return a.item.normalized.length - b.item.normalized.length;
+				return a.start - b.start;
+			});
+			return entries;
+		}
+	};
 	function EscapeHtml(str) {
 		return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 	}
@@ -1977,7 +2673,7 @@
 		this.searchId = 0;
 		this.currentSubList = null;
 		this.o = o;
-		this.customFzf = o.customFzf ?? new CustomFzf(this.o.list);
+		this.customFzf = o.customFzf ?? new CustomFzfV2(this.o.list);
 		this.currentQuery = "";
 		this.$ul = $(this.ul);
 		if (scrollable) {
@@ -2076,6 +2772,7 @@
 		_customCreateNewInstance;
 		_cachedList = null;
 		_cachedListLength = -1;
+		_cachedMatchMethod = null;
 		_cachedFzf = null;
 		constructor() {
 			this.options = new Options({ title: this.name });
@@ -2102,13 +2799,20 @@
 				label: "Match Algorithm",
 				saveIn: "Script",
 				offset: 0,
-				choices: [{
-					label: "Origin(AMQ)",
-					value: "Origin"
-				}, {
-					label: "FZF",
-					value: "FZF"
-				}],
+				choices: [
+					{
+						label: "Origin(AMQ)",
+						value: "Origin"
+					},
+					{
+						label: "FZF (Original)",
+						value: "FZF"
+					},
+					{
+						label: "FZF (Custom)",
+						value: "FZF_V2"
+					}
+				],
 				defaultValue: "Origin"
 			}));
 			this._FZFAwesomeplete = FzfAmqAwesomplete;
@@ -2134,12 +2838,12 @@
 					const prevLen = acc.awesomepleteInstances.length;
 					returnValue = this._originCreateNewInstance.apply(acc, args);
 					instance = returnValue ?? (acc.awesomepleteInstances.length > prevLen ? acc.awesomepleteInstances[acc.awesomepleteInstances.length - 1] : void 0);
-				} else if (matchMethod === "FZF") {
+				} else if (matchMethod === "FZF" || matchMethod === "FZF_V2") {
 					instance = new this._FZFAwesomeplete($input[0], {
 						list: acc.list,
 						minChars: 1,
 						maxItems: 25,
-						customFzf: this.getCustomFzf(acc.list)
+						customFzf: this.getCustomFzf(acc.list, matchMethod)
 					}, true);
 					acc.awesomepleteInstances.push(instance);
 					returnValue = instance;
@@ -2194,12 +2898,13 @@
 		enabled() {
 			return this._enabled;
 		}
-		getCustomFzf(list) {
-			if (!this._cachedFzf || this._cachedList !== list || this._cachedListLength !== list.length) {
+		getCustomFzf(list, matchMethod) {
+			if (!this._cachedFzf || this._cachedList !== list || this._cachedListLength !== list.length || this._cachedMatchMethod !== matchMethod) {
 				this._cachedFzf?.dispose();
 				this._cachedList = list;
 				this._cachedListLength = list.length;
-				this._cachedFzf = new CustomFzf(list);
+				this._cachedMatchMethod = matchMethod;
+				this._cachedFzf = matchMethod === "FZF" ? new CustomFzf(list) : new CustomFzfV2(list);
 			}
 			return this._cachedFzf;
 		}

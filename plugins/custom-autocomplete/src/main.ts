@@ -7,6 +7,8 @@ import {
     registerPlugin
 } from 'amq-toolbox';
 import { CustomFzf } from './fzf';
+import { CustomFzfV2 } from './fzf_v2';
+import type { IFzfMatcher } from './fzf/common';
 import {
     FzfAmqAwesomplete,
     FzfEvaluate,
@@ -21,7 +23,7 @@ interface AmqAwesomepleteConstructor {
 declare var AmqAwesomeplete: AmqAwesomepleteConstructor;
 declare var autoCompleteController: any;
 
-type MatchMethod = 'Origin' | 'FZF';
+type MatchMethod = 'Origin' | 'FZF' | 'FZF_V2';
 
 class CustomAutocomplete implements IPlugin {
     public name = 'Custom Autocomplete';
@@ -33,7 +35,8 @@ class CustomAutocomplete implements IPlugin {
     private _customCreateNewInstance: (...args: any[]) => any;
     private _cachedList: string[] | null = null;
     private _cachedListLength = -1;
-    private _cachedFzf: CustomFzf | null = null;
+    private _cachedMatchMethod: 'FZF' | 'FZF_V2' | null = null;
+    private _cachedFzf: IFzfMatcher | null = null;
     
     constructor() {
         // create options
@@ -69,8 +72,12 @@ class CustomAutocomplete implements IPlugin {
                     value: 'Origin',
                 },
                 {
-                    label: 'FZF',
+                    label: 'FZF (Original)',
                     value: 'FZF',
+                },
+                {
+                    label: 'FZF (Custom)',
+                    value: 'FZF_V2',
                 },
             ],
             defaultValue: 'Origin',
@@ -111,13 +118,13 @@ class CustomAutocomplete implements IPlugin {
                     (acc.awesomepleteInstances.length > prevLen
                         ? acc.awesomepleteInstances[acc.awesomepleteInstances.length - 1]
                         : undefined);
-            } else if (matchMethod === 'FZF') {
+            } else if (matchMethod === 'FZF' || matchMethod === 'FZF_V2') {
                 instance = new this._FZFAwesomeplete($input[0],
                     {
                         list: acc.list,
                         minChars: 1,
                         maxItems: 25,
-                        customFzf: this.getCustomFzf(acc.list),
+                        customFzf: this.getCustomFzf(acc.list, matchMethod),
                     },
                     true);
                 acc.awesomepleteInstances.push(instance);
@@ -181,12 +188,18 @@ class CustomAutocomplete implements IPlugin {
     enabled(): boolean {
         return this._enabled;
     }
-    private getCustomFzf(list: string[]): CustomFzf {
-        if (!this._cachedFzf || this._cachedList !== list || this._cachedListLength !== list.length) {
+    private getCustomFzf(list: string[], matchMethod: 'FZF' | 'FZF_V2'): IFzfMatcher {
+        if (
+            !this._cachedFzf ||
+            this._cachedList !== list ||
+            this._cachedListLength !== list.length ||
+            this._cachedMatchMethod !== matchMethod
+        ) {
             this._cachedFzf?.dispose();
             this._cachedList = list;
             this._cachedListLength = list.length;
-            this._cachedFzf = new CustomFzf(list);
+            this._cachedMatchMethod = matchMethod;
+            this._cachedFzf = matchMethod === 'FZF' ? new CustomFzf(list) : new CustomFzfV2(list);
         }
         return this._cachedFzf;
     }
