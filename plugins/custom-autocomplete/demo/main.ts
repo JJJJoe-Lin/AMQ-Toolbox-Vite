@@ -1,5 +1,5 @@
 import { CustomFzf } from '../src/fzf';
-import { CustomFzfV2 } from '../src/fzf_v2';
+import { CustomFzfV2, SCORE_SCALE } from '../src/fzf_v2';
 import { NormalizeName } from '../src/fzf/common';
 import type { FzfMatchEntry } from '../src/fzf/common';
 
@@ -137,7 +137,8 @@ function renderList(
     entries: FzfMatchEntry[],
     normalizedQuery: string,
     otherRanks: Map<string, number>,
-    maxItems: number
+    maxItems: number,
+    scoreScale: number
 ): void {
     if (normalizedQuery.trim().length === 0) {
         ul.innerHTML = '<li class="empty-state">Type a query above to search.</li>';
@@ -170,12 +171,21 @@ function renderList(
             deltaBadge = `<span class="rank-delta rank-moved" title="Other engine rank #${otherRank + 1}">${label}</span>`;
         }
 
+        const scoreText =
+            scoreScale > 1
+                ? `s:${(entry.score / scoreScale).toFixed(1)}`
+                : `s:${entry.score} b:${entry.basic_score}`;
+        const scoreTitle =
+            scoreScale > 1
+                ? `Fixed-point score (raw: ${entry.score})`
+                : 'Total score / basic tiebreaker score';
+
         htmlParts.push(
             `<li class="result-item">` +
                 `<span class="result-rank">#${i + 1}</span>` +
                 `<span class="result-title" style="color:hsl(${hue}, 60%, 80%);">${highlighted}</span>` +
                 `<span class="result-meta">` +
-                    `<span title="Total score / basic tiebreaker score">s:${entry.score} b:${entry.basic_score}</span>` +
+                    `<span title="${scoreTitle}">${scoreText}</span>` +
                     deltaBadge +
                 `</span>` +
             `</li>`
@@ -211,8 +221,8 @@ function runSearch(): void {
         diffSummaryEl.className = 'badge';
         diffSummaryEl.textContent = 'Enter a query to compare';
         const emptyMap = new Map<string, number>();
-        renderList(v1ResultsEl, [], '', emptyMap, maxItems);
-        renderList(v2ResultsEl, [], '', emptyMap, maxItems);
+        renderList(v1ResultsEl, [], '', emptyMap, maxItems, 1);
+        renderList(v2ResultsEl, [], '', emptyMap, maxItems, SCORE_SCALE);
         updateEngineExtras();
         return;
     }
@@ -263,8 +273,8 @@ function runSearch(): void {
         diffSummaryEl.textContent = `${diffCount} position diff${diffCount === 1 ? '' : 's'} in top ${compareLen}`;
     }
 
-    renderList(v1ResultsEl, resV1, normalizedQuery, v2TopRanks, maxItems);
-    renderList(v2ResultsEl, resV2, normalizedQuery, v1TopRanks, maxItems);
+    renderList(v1ResultsEl, resV1, normalizedQuery, v2TopRanks, maxItems, 1);
+    renderList(v2ResultsEl, resV2, normalizedQuery, v1TopRanks, maxItems, SCORE_SCALE);
 }
 
 function parseAnimeList(data: unknown): string[] {

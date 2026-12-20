@@ -8,7 +8,9 @@ import {
     BONUS_BOUNDARY_WHITE,
     BONUS_CAMEL_123,
     BONUS_FIRST_CHAR_MULTIPLIER,
+    BONUS_TARGET_START,
     SCORE_MATCH,
+    SCORE_NEXT_WORD_JUMP,
     fuzzyMatchV1,
     fuzzyMatchV2,
     makeSlab,
@@ -22,21 +24,26 @@ import {
     setBitmapBit,
 } from '../src/fzf/cache.ts';
 import { CustomFzf } from '../src/fzf.ts';
-import { CustomFzfV2 } from '../src/fzf_v2.ts';
+import { CustomFzfV2, SCORE_SCALE } from '../src/fzf_v2.ts';
 
 describe('fzf algo (junegunn/fzf port)', () => {
     const slab = makeSlab();
 
-    it('matches exact prefix at string start with BONUS_BOUNDARY_WHITE', () => {
+    it('matches exact prefix at string start with BONUS_BOUNDARY_WHITE and BONUS_TARGET_START', () => {
         const res = fuzzyMatchV2(false, true, true, strToRunes('Naruto'), strToRunes('naruto'), true, slab);
         const expectedScore =
             SCORE_MATCH +
             BONUS_BOUNDARY_WHITE * BONUS_FIRST_CHAR_MULTIPLIER +
+            BONUS_TARGET_START +
             5 * (SCORE_MATCH + BONUS_BOUNDARY_WHITE);
         assert.equal(res.start, 0);
         assert.equal(res.end, 6);
         assert.equal(res.score, expectedScore);
         assert.deepEqual([...res.positions].sort((a, b) => a - b), [0, 1, 2, 3, 4, 5]);
+
+        // Matching at index 0 outscores matching the same word later in the title by BONUS_TARGET_START
+        const mid = fuzzyMatchV2(false, true, true, strToRunes('xx Naruto'), strToRunes('naruto'), false, slab);
+        assert.equal(res.score - mid.score, BONUS_TARGET_START);
     });
 
     it('ranks whitespace boundary > delimiter boundary > non-word boundary > camelCase', () => {
@@ -142,11 +149,14 @@ describe('fzf algo (junegunn/fzf port)', () => {
         assert.equal(plain.start, 0);
 
         // With previous match [5, 9) ("afoo"), 'b' should NOT early-exit at index 0;
-        // it should pick 'bbar' at index 10 with both positional bonuses.
+        // it should pick 'bbar' at index 10 with both positional bonuses (overcoming BONUS_TARGET_START at index 0).
         const afterPrev = fuzzyMatchV2(false, true, true, input, single, true, slab, 5, 9);
         assert.equal(afterPrev.start, 10);
         assert.equal(afterPrev.end, 11);
-        assert.equal(afterPrev.score, plain.score + BONUS_AFTER_PREV_START + BONUS_AFTER_PREV_END);
+        assert.equal(
+            afterPrev.score,
+            plain.score - BONUS_TARGET_START + BONUS_AFTER_PREV_START + BONUS_AFTER_PREV_END
+        );
         assert.deepEqual([...afterPrev.positions], [10]);
 
         // Overlapping forward start (prevStart < pos < prevEnd) receives only BONUS_AFTER_PREV_START
@@ -166,7 +176,10 @@ describe('fzf algo (junegunn/fzf port)', () => {
         const res = fzf.find('a b');
         assert.equal(res[0].item.name, 'afoo bfoo');
         assert.equal(res[1].item.name, 'bf af');
-        assert.equal(res[0].score - res[1].score, BONUS_AFTER_PREV_START + BONUS_AFTER_PREV_END);
+        assert.equal(
+            res[0].score - res[1].score,
+            (BONUS_AFTER_PREV_START + BONUS_AFTER_PREV_END) * SCORE_SCALE - ('afoo bfoo'.length - 'bf af'.length)
+        );
 
         // Highlights the 'b' after 'a' in "Bfoo Afoo Bbar"
         const fzfDup = new CustomFzfV2(['Bfoo Afoo Bbar']);
@@ -180,6 +193,82 @@ describe('fzf algo (junegunn/fzf port)', () => {
             res3.map((e) => e.item.name),
             ['Afoo Bfoo Cfoo', 'Afoo Cfoo Bfoo', 'Cfoo Bfoo Afoo']
         );
+    });
+
+    it('does not overwrite higher row-0 gap score on repeated lowercase first char (Attack on Titan)', () => {
+        const withRepeat = fuzzyMatchV2(false, true, true, strToRunes('Attack on Titan'), strToRunes('aot'), true, slab);
+        const withoutRepeat = fuzzyMatchV2(false, true, true, strToRunes('Attxck on Titan'), strToRunes('aot'), true, slab);
+
+        assert.equal(withRepeat.score, withoutRepeat.score);
+        assert.deepEqual([...withRepeat.positions].sort((a, b) => a - b), [0, 7, 10]);
+
+        // Also holds when next-word jump does not apply (e.g. matching mid-word 'k' in "Attack")
+        const akRepeat = fuzzyMatchV2(false, true, true, strToRunes('Attack'), strToRunes('ak'), true, slab);
+        const akNoRepeat = fuzzyMatchV2(false, true, true, strToRunes('Attxck'), strToRunes('ak'), true, slab);
+        assert.equal(akRepeat.score, akNoRepeat.score);
+        assert.deepEqual([...akRepeat.positions].sort((a, b) => a - b), [0, 5]);
+    });
+
+    it('applies SCORE_NEXT_WORD_JUMP only when jumping from a consecutive match (0 penalty for pure acronyms)', () => {
+        // Pure acronyms jump from non-consecutive matches (C <= 1), so jump penalty is 0
+        const dallos = fuzzyMatchV2(false, true, true, strToRunes('Dallos'), strToRunes('dal'), true, slab);
+        const dal = fuzzyMatchV2(false, true, true, strToRunes('Date A Live'), strToRunes('dal'), true, slab);
+        assert.equal(dal.score, dallos.score);
+        assert.deepEqual([...dal.positions].sort((a, b) => a - b), [0, 5, 7]);
+
+        const mha = fuzzyMatchV2(false, true, true, strToRunes('My Hero Academia'), strToRunes('mha'), true, slab);
+        assert.equal(mha.score, dallos.score);
+        assert.deepEqual([...mha.positions].sort((a, b) => a - b), [0, 3, 8]);
+
+        // Jumping out of a consecutive run pays SCORE_NEXT_WORD_JUMP (-1), so "afoo bfoo afoo" beats "abfoo afoo"
+        const pureAcronym = fuzzyMatchV2(false, true, true, strToRunes('afoo bfoo afoo'), strToRunes('aba'), true, slab);
+        const mixedConsec = fuzzyMatchV2(false, true, true, strToRunes('abfoo afoo'), strToRunes('aba'), true, slab);
+        assert.equal(mixedConsec.score, pureAcronym.score + SCORE_NEXT_WORD_JUMP);
+        assert.deepEqual([...pureAcronym.positions].sort((a, b) => a - b), [0, 5, 10]);
+
+        // Jumping across a skipped word (word 0 -> word 2) still pays full gap penalty
+        const adjacent = fuzzyMatchV2(false, true, true, strToRunes('Date Live'), strToRunes('dl'), false, slab);
+        const skipped = fuzzyMatchV2(false, true, true, strToRunes('Date A Live'), strToRunes('dl'), false, slab);
+        assert.ok(adjacent.score > skipped.score);
+
+        // Exact backtracking when jumping from an earlier optimal match inside the same word
+        const advStr = 'Ab' + 'x'.repeat(34) + 'ab Cfoo';
+        const adv = fuzzyMatchV2(false, true, true, strToRunes(advStr), strToRunes('abc'), true, slab);
+        assert.deepEqual([...adv.positions].sort((a, b) => a - b), [0, 1, advStr.indexOf('C')]);
+
+        // Uppercase (CamelCase) word starts also get zero-penalty next-word jump
+        const camelJump = fuzzyMatchV2(false, true, true, strToRunes('KonoSuba'), strToRunes('ks'), true, slab);
+        const camelNoGap = fuzzyMatchV2(false, true, true, strToRunes('KoSuba'), strToRunes('ks'), true, slab);
+        assert.equal(camelJump.score, camelNoGap.score);
+        assert.deepEqual([...camelJump.positions].sort((a, b) => a - b), [0, 4]);
+
+        // ALL-CAPS runs stay a single word (no free jump across consecutive uppercase letters)
+        const allCaps = fuzzyMatchV2(false, true, true, strToRunes('GUNDAM'), strToRunes('gm'), false, slab);
+        const allCapsShort = fuzzyMatchV2(false, true, true, strToRunes('GDM'), strToRunes('gm'), false, slab);
+        assert.ok(allCapsShort.score > allCaps.score);
+
+        // Delimiters get zero-penalty jump from the preceding word and can jump to the following word
+        const delimJump = fuzzyMatchV2(false, true, true, strToRunes('Naruto: Shippuuden'), strToRunes('n:s'), true, slab);
+        const delimShort = fuzzyMatchV2(false, true, true, strToRunes('Na: Shippuuden'), strToRunes('n:s'), true, slab);
+        assert.equal(delimJump.score, delimShort.score);
+        assert.deepEqual([...delimJump.positions].sort((a, b) => a - b), [0, 6, 8]);
+
+        // Skipping a delimiter still allows a zero-penalty jump from word 0 to word 1
+        const skipDelim = fuzzyMatchV2(false, true, true, strToRunes('Naruto: Shippuuden'), strToRunes('ns'), true, slab);
+        const noDelim = fuzzyMatchV2(false, true, true, strToRunes('Naruto Shippuuden'), strToRunes('ns'), true, slab);
+        assert.equal(skipDelim.score, noDelim.score);
+        assert.deepEqual([...skipDelim.positions].sort((a, b) => a - b), [0, 8]);
+    });
+
+    it('applies fixed-point length penalty (score * 10 - unmatched) in CustomFzfV2', () => {
+        const shortTitle = 'Jujutsu Kaisen';
+        const extra = ' '.repeat(1) + 'x'.repeat(25);
+        const longTitle = shortTitle + extra;
+        const fzf = new CustomFzfV2([longTitle, shortTitle]);
+        const res = fzf.find('jjk');
+        assert.equal(res[0].item.name, shortTitle);
+        assert.equal(res[1].item.name, longTitle);
+        assert.equal(res[0].score - res[1].score, extra.length);
     });
 });
 

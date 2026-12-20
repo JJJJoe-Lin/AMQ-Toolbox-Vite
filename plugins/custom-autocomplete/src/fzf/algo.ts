@@ -18,6 +18,8 @@ export const BONUS_BOUNDARY_DELIMITER = BONUS_BOUNDARY + 1; // 9
 export const BONUS_FIRST_CHAR_MULTIPLIER = 2;
 export const BONUS_AFTER_PREV_START = 2;
 export const BONUS_AFTER_PREV_END = 4;
+export const SCORE_NEXT_WORD_JUMP = -1;
+export const BONUS_TARGET_START = 1;
 
 export const CHAR_WHITE = 0;
 export const CHAR_NON_WORD = 1;
@@ -335,6 +337,9 @@ function calculateScore(
             }
             if (pidx === 0) {
                 score += bonus * BONUS_FIRST_CHAR_MULTIPLIER;
+                if (idx === 0) {
+                    score += BONUS_TARGET_START;
+                }
                 if (prevStart >= 0 && idx > prevStart) {
                     score += BONUS_AFTER_PREV_START;
                 }
@@ -453,7 +458,7 @@ export function fuzzyMatchV2(
     const normPattern = normalizePatternRunes(pattern, caseSensitive, normalize);
 
     // Fall back to V1 if DP matrix won't fit in slab
-    const needed16 = 3 * N + 2 * N * M;
+    const needed16 = 9 * N + 2 * N * M;
     if (slab !== null && needed16 > slab.i16.length) {
         return fuzzyMatchV1(caseSensitive, normalize, forward, input, normPattern, withPos, prevStart, prevEnd);
     }
@@ -468,26 +473,44 @@ export function fuzzyMatchV2(
     let H0: Int16Array;
     let C0: Int16Array;
     let B: Int16Array;
+    let W: Int16Array;
+    let WS: Int16Array;
+    let prevWordScore: Int16Array;
+    let prevWordCol: Int16Array;
+    let curWordScore: Int16Array;
+    let curWordCol: Int16Array;
     let F: Int32Array;
     let T: Int32Array;
     let offset16 = 0;
 
-    if (slab !== null && slab.i16.length >= 3 * N && slab.i32.length >= M + N) {
+    if (slab !== null && slab.i16.length >= 9 * N && slab.i32.length >= M + N) {
         H0 = slab.i16.subarray(0, N);
         C0 = slab.i16.subarray(N, 2 * N);
         B = slab.i16.subarray(2 * N, 3 * N);
-        offset16 = 3 * N;
+        W = slab.i16.subarray(3 * N, 4 * N);
+        WS = slab.i16.subarray(4 * N, 5 * N);
+        prevWordScore = slab.i16.subarray(5 * N, 6 * N);
+        prevWordCol = slab.i16.subarray(6 * N, 7 * N);
+        curWordScore = slab.i16.subarray(7 * N, 8 * N);
+        curWordCol = slab.i16.subarray(8 * N, 9 * N);
+        offset16 = 9 * N;
         F = slab.i32.subarray(0, M);
         T = slab.i32.subarray(M, M + N);
     } else {
         H0 = new Int16Array(N);
         C0 = new Int16Array(N);
         B = new Int16Array(N);
+        W = new Int16Array(N);
+        WS = new Int16Array(N);
+        prevWordScore = new Int16Array(N);
+        prevWordCol = new Int16Array(N);
+        curWordScore = new Int16Array(N);
+        curWordCol = new Int16Array(N);
         F = new Int32Array(M);
         T = new Int32Array(N);
     }
 
-    // Phase 1: Single pass to compute bonuses, lowercase/normalize T, first occurrences F, and row 0
+    // Phase 1: Single pass to compute bonuses, word IDs, lowercase/normalize T, first occurrences F, and row 0
     let maxScore = 0;
     let maxScorePos = 0;
     let pidx = 0;
@@ -497,6 +520,8 @@ export function fuzzyMatchV2(
     let prevH0 = 0;
     let prevClass = CHAR_WHITE;
     let inGap = false;
+    let wordCount = 0;
+    let curWordId = -1;
 
     for (let pos = idx; pos < N; pos++) {
         let ch = input[pos];
@@ -521,6 +546,23 @@ export function fuzzyMatchV2(
         T[pos] = ch;
         const bonus = BONUS_MATRIX[prevClass * CHAR_CLASS_COUNT + currClass];
         B[pos] = bonus;
+
+        if (currClass > CHAR_DELIMITER) {
+            if (prevClass <= CHAR_DELIMITER || (currClass === CHAR_UPPER && prevClass !== CHAR_UPPER)) {
+                curWordId = wordCount++;
+                WS[pos] = 1;
+                prevWordScore[curWordId] = 0;
+            } else {
+                WS[pos] = 0;
+            }
+            W[pos] = curWordId;
+        } else if (currClass === CHAR_DELIMITER && curWordId >= 0) {
+            WS[pos] = 2;
+            W[pos] = curWordId;
+        } else {
+            WS[pos] = 0;
+            W[pos] = -1;
+        }
         prevClass = currClass;
 
         if (ch === pchar) {
@@ -532,16 +574,20 @@ export function fuzzyMatchV2(
             lastIdx = pos;
         }
 
+        const gapH0 = prevH0 + (inGap ? SCORE_GAP_EXTENSION : SCORE_GAP_START);
+        const gapScore = gapH0 > 0 ? gapH0 : 0;
+
         if (ch === pchar0) {
             let score = SCORE_MATCH + bonus * BONUS_FIRST_CHAR_MULTIPLIER;
+            if (pos === 0) {
+                score += BONUS_TARGET_START;
+            }
             if (prevStart >= 0 && pos > prevStart) {
                 score += BONUS_AFTER_PREV_START;
             }
             if (prevEnd >= 0 && pos >= prevEnd) {
                 score += BONUS_AFTER_PREV_END;
             }
-            H0[pos] = score;
-            C0[pos] = 1;
             if (M === 1 && ((forward && score > maxScore) || (!forward && score >= maxScore))) {
                 maxScore = score;
                 maxScorePos = pos;
@@ -554,10 +600,22 @@ export function fuzzyMatchV2(
                     break;
                 }
             }
-            inGap = false;
+            if (score >= gapScore) {
+                H0[pos] = score;
+                C0[pos] = 1;
+                inGap = false;
+                const w = W[pos];
+                if (w >= 0 && score > prevWordScore[w]) {
+                    prevWordScore[w] = score;
+                    prevWordCol[w] = pos;
+                }
+            } else {
+                H0[pos] = gapScore;
+                C0[pos] = 0;
+                inGap = true;
+            }
         } else {
-            const nextH0 = prevH0 + (inGap ? SCORE_GAP_EXTENSION : SCORE_GAP_START);
-            H0[pos] = nextH0 > 0 ? nextH0 : 0;
+            H0[pos] = gapScore;
             C0[pos] = 0;
             inGap = true;
         }
@@ -600,6 +658,10 @@ export function fuzzyMatchV2(
         const prevRowOffset = rowOffset - width;
         let inGapRow = false;
 
+        for (let w = 0; w < wordCount; w++) {
+            curWordScore[w] = 0;
+        }
+
         // Cell immediately to the left of column f has score 0
         H[rowOffset + f - f0 - 1] = 0;
 
@@ -615,7 +677,8 @@ export function fuzzyMatchV2(
             if (T[col] === pcharRow) {
                 s1 = H[diagCell] + SCORE_MATCH;
                 let b = B[col];
-                consecutive = C[diagCell] + 1;
+                const prevConsec = C[diagCell] < 0 ? 1 : C[diagCell];
+                consecutive = prevConsec + 1;
                 if (consecutive > 1) {
                     const fb = B[col - consecutive + 1];
                     if (b >= BONUS_BOUNDARY && b > fb) {
@@ -625,11 +688,42 @@ export function fuzzyMatchV2(
                         if (fb > b) b = fb;
                     }
                 }
-                if (s1 + b < s2) {
+                let matchScore = s1 + b;
+                let jumpedFrom = -1;
+
+                // Next-word-initial jump: zero penalty when jumping from a non-consecutive match
+                // (e.g. pure acronyms like "aba" -> "afoo bfoo afoo"), or SCORE_NEXT_WORD_JUMP (-1)
+                // when jumping out of a consecutive run (e.g. "abfoo afoo").
+                const w = W[col];
+                const ws = WS[col];
+                if (ws !== 0) {
+                    const jumpWord = ws === 1 ? w - 1 : w;
+                    if (jumpWord >= 0) {
+                        const prevBest = prevWordScore[jumpWord];
+                        const prevCol = prevWordCol[jumpWord];
+                        if (prevBest > 0 && prevCol < col) {
+                            const jumpPenalty = C[prevRowOffset + prevCol - f0] > 1 ? SCORE_NEXT_WORD_JUMP : 0;
+                            const jumpScore = prevBest + SCORE_MATCH + B[col] + jumpPenalty;
+                            if (jumpScore > matchScore) {
+                                matchScore = jumpScore;
+                                jumpedFrom = prevCol;
+                            }
+                        }
+                    }
+                }
+
+                if (matchScore < s2) {
                     s1 += B[col];
                     consecutive = 0;
                 } else {
-                    s1 += b;
+                    s1 = matchScore;
+                    if (jumpedFrom >= 0) {
+                        consecutive = -(jumpedFrom + 1);
+                    }
+                    if (w >= 0 && matchScore > curWordScore[w]) {
+                        curWordScore[w] = matchScore;
+                        curWordCol[w] = col;
+                    }
                 }
             }
 
@@ -644,6 +738,13 @@ export function fuzzyMatchV2(
                 maxScorePos = col;
             }
         }
+
+        const tmpScore = prevWordScore;
+        prevWordScore = curWordScore;
+        curWordScore = tmpScore;
+        const tmpCol = prevWordCol;
+        prevWordCol = curWordCol;
+        curWordCol = tmpCol;
     }
 
     // Phase 3: Backtrack to recover start index and matched positions
@@ -665,6 +766,13 @@ export function fuzzyMatchV2(
             }
             if (i === 0) {
                 break;
+            }
+            const cVal = C[I + j0];
+            if (cVal < 0) {
+                i--;
+                j = -cVal - 1;
+                preferMatch = true;
+                continue;
             }
             i--;
         }

@@ -2,6 +2,7 @@ import {
     BONUS_AFTER_PREV_END,
     BONUS_AFTER_PREV_START,
     BONUS_BOUNDARY_WHITE,
+    BONUS_TARGET_START,
     SCORE_GAP_START,
     SCORE_MATCH,
     fuzzyMatchV2,
@@ -31,6 +32,8 @@ import type {
 
 export { BuildTerms, NormalizeName, NormalizeNameWithMap };
 export type { FzfMatchEntry, IFzfMatcher };
+
+export const SCORE_SCALE = 10;
 
 export interface FzfItem extends FzfItemBase {
     runes: Int32Array;
@@ -95,12 +98,19 @@ export class FinderResult implements FzfMatchEntry {
         const token_count = terms.length;
         const len = concat_value.length;
         const orderBonus = (token_count - 1) * (BONUS_AFTER_PREV_START + BONUS_AFTER_PREV_END);
-        return SCORE_MATCH * len + BONUS_BOUNDARY_WHITE * (len - 1) + BONUS_BOUNDARY_WHITE * (token_count + 1) + orderBonus;
+        return (
+            (SCORE_MATCH * len +
+                BONUS_BOUNDARY_WHITE * (len - 1) +
+                BONUS_BOUNDARY_WHITE * (token_count + 1) +
+                BONUS_TARGET_START +
+                orderBonus) *
+            SCORE_SCALE
+        );
     }
     #badScore(terms: string[]): number {
         const concat_value = terms.join('');
         const len = concat_value.length;
-        return SCORE_MATCH * len + SCORE_GAP_START * (len - 1);
+        return (SCORE_MATCH * len + SCORE_GAP_START * (len - 1)) * SCORE_SCALE;
     }
     #normScore(value: string, score: number): number {
         const terms = BuildTerms(value);
@@ -307,6 +317,16 @@ export class CustomFzfV2 implements IFzfMatcher {
         }
 
         const filtered_entries = this._dirty.filter((e) => e.matched === terms.length);
+        let queryLen = 0;
+        for (const term of terms) {
+            queryLen += term.length;
+        }
+        for (const entry of filtered_entries) {
+            const scaled = entry.score * SCORE_SCALE;
+            const unmatched = entry.item.normalized.length - queryLen;
+            const penalty = unmatched > 0 ? unmatched : 0;
+            entry.score = scaled > penalty ? scaled - penalty : 1;
+        }
         filtered_entries.sort((a, b) => {
             if (a.score !== b.score) {
                 return b.score - a.score;

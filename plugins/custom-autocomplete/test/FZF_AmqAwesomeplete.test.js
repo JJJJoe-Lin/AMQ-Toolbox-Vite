@@ -224,11 +224,11 @@ describe('CustomFzf', () => {
             assert.ok(resBA[0].score > resBA[1].score);
         });
 
-        it('breaks ties by shorter normalized length when scores are equal', () => {
+        it('prefers shorter normalized length via unmatched-character penalty', () => {
             const fzf = new CustomFzf(['Alpha One Two', 'Alpha One']);
             const res = fzf.find('alpha');
-            assert.equal(res[0].score, res[1].score);
-            assert.equal(res[0].basic_score, res[1].basic_score);
+            assert.ok(res[0].score > res[1].score);
+            assert.equal(res[0].score - res[1].score, 'Alpha One Two'.length - 'Alpha One'.length);
             assert.equal(res[0].item.name, 'Alpha One');
             assert.equal(res[1].item.name, 'Alpha One Two');
         });

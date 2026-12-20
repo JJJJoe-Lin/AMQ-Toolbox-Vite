@@ -14,7 +14,7 @@
 // ==/UserScript==
 
 (function() {
-	// \0./main-DtAZ78rd.js
+	// \0./main-e9SoMNy_.js
 	var Container = class {
 		self;
 		name;
@@ -2133,6 +2133,7 @@
 				}
 				if (pidx === 0) {
 					score += bonus * 2;
+					if (idx === 0) score += 1;
 					if (prevStart >= 0 && idx > prevStart) score += 2;
 					if (prevEnd >= 0 && idx >= prevEnd) score += 4;
 				} else score += bonus;
@@ -2211,27 +2212,45 @@
 		const N = input.length;
 		if (N < M) return NO_MATCH;
 		const normPattern = normalizePatternRunes(pattern, caseSensitive, normalize);
-		const needed16 = 3 * N + 2 * N * M;
+		const needed16 = 9 * N + 2 * N * M;
 		if (slab !== null && needed16 > slab.i16.length) return fuzzyMatchV1(caseSensitive, normalize, forward, input, normPattern, withPos, prevStart, prevEnd);
 		const idx = asciiFuzzyIndex(input, normPattern, caseSensitive);
 		if (idx < 0) return NO_MATCH;
 		let H0;
 		let C0;
 		let B;
+		let W;
+		let WS;
+		let prevWordScore;
+		let prevWordCol;
+		let curWordScore;
+		let curWordCol;
 		let F;
 		let T;
 		let offset16 = 0;
-		if (slab !== null && slab.i16.length >= 3 * N && slab.i32.length >= M + N) {
+		if (slab !== null && slab.i16.length >= 9 * N && slab.i32.length >= M + N) {
 			H0 = slab.i16.subarray(0, N);
 			C0 = slab.i16.subarray(N, 2 * N);
 			B = slab.i16.subarray(2 * N, 3 * N);
-			offset16 = 3 * N;
+			W = slab.i16.subarray(3 * N, 4 * N);
+			WS = slab.i16.subarray(4 * N, 5 * N);
+			prevWordScore = slab.i16.subarray(5 * N, 6 * N);
+			prevWordCol = slab.i16.subarray(6 * N, 7 * N);
+			curWordScore = slab.i16.subarray(7 * N, 8 * N);
+			curWordCol = slab.i16.subarray(8 * N, 9 * N);
+			offset16 = 9 * N;
 			F = slab.i32.subarray(0, M);
 			T = slab.i32.subarray(M, M + N);
 		} else {
 			H0 = new Int16Array(N);
 			C0 = new Int16Array(N);
 			B = new Int16Array(N);
+			W = new Int16Array(N);
+			WS = new Int16Array(N);
+			prevWordScore = new Int16Array(N);
+			prevWordCol = new Int16Array(N);
+			curWordScore = new Int16Array(N);
+			curWordCol = new Int16Array(N);
 			F = new Int32Array(M);
 			T = new Int32Array(N);
 		}
@@ -2244,6 +2263,8 @@
 		let prevH0 = 0;
 		let prevClass = 0;
 		let inGap = false;
+		let wordCount = 0;
+		let curWordId = -1;
 		for (let pos = idx; pos < N; pos++) {
 			let ch = input[pos];
 			let currClass;
@@ -2261,6 +2282,20 @@
 			T[pos] = ch;
 			const bonus = BONUS_MATRIX[prevClass * CHAR_CLASS_COUNT + currClass];
 			B[pos] = bonus;
+			if (currClass > 2) {
+				if (prevClass <= 2 || currClass === 4 && prevClass !== 4) {
+					curWordId = wordCount++;
+					WS[pos] = 1;
+					prevWordScore[curWordId] = 0;
+				} else WS[pos] = 0;
+				W[pos] = curWordId;
+			} else if (currClass === 2 && curWordId >= 0) {
+				WS[pos] = 2;
+				W[pos] = curWordId;
+			} else {
+				WS[pos] = 0;
+				W[pos] = -1;
+			}
 			prevClass = currClass;
 			if (ch === pchar) {
 				if (pidx < M) {
@@ -2270,21 +2305,34 @@
 				}
 				lastIdx = pos;
 			}
+			const gapH0 = prevH0 + (inGap ? -1 : -3);
+			const gapScore = gapH0 > 0 ? gapH0 : 0;
 			if (ch === pchar0) {
 				let score = 16 + bonus * 2;
+				if (pos === 0) score += 1;
 				if (prevStart >= 0 && pos > prevStart) score += 2;
 				if (prevEnd >= 0 && pos >= prevEnd) score += 4;
-				H0[pos] = score;
-				C0[pos] = 1;
 				if (M === 1 && (forward && score > maxScore || !forward && score >= maxScore)) {
 					maxScore = score;
 					maxScorePos = pos;
 					if (forward && bonus === 10 && (prevStart < 0 || pos > prevStart) && (prevEnd < 0 || pos >= prevEnd)) break;
 				}
-				inGap = false;
+				if (score >= gapScore) {
+					H0[pos] = score;
+					C0[pos] = 1;
+					inGap = false;
+					const w = W[pos];
+					if (w >= 0 && score > prevWordScore[w]) {
+						prevWordScore[w] = score;
+						prevWordCol[w] = pos;
+					}
+				} else {
+					H0[pos] = gapScore;
+					C0[pos] = 0;
+					inGap = true;
+				}
 			} else {
-				const nextH0 = prevH0 + (inGap ? -1 : -3);
-				H0[pos] = nextH0 > 0 ? nextH0 : 0;
+				H0[pos] = gapScore;
 				C0[pos] = 0;
 				inGap = true;
 			}
@@ -2322,6 +2370,7 @@
 			const rowOffset = rowIdx * width;
 			const prevRowOffset = rowOffset - width;
 			let inGapRow = false;
+			for (let w = 0; w < wordCount; w++) curWordScore[w] = 0;
 			H[rowOffset + f - f0 - 1] = 0;
 			for (let col = f; col <= lastIdx; col++) {
 				const j0 = col - f0;
@@ -2333,7 +2382,7 @@
 				if (T[col] === pcharRow) {
 					s1 = H[diagCell] + 16;
 					let b = B[col];
-					consecutive = C[diagCell] + 1;
+					consecutive = (C[diagCell] < 0 ? 1 : C[diagCell]) + 1;
 					if (consecutive > 1) {
 						const fb = B[col - consecutive + 1];
 						if (b >= 8 && b > fb) consecutive = 1;
@@ -2342,10 +2391,36 @@
 							if (fb > b) b = fb;
 						}
 					}
-					if (s1 + b < s2) {
+					let matchScore = s1 + b;
+					let jumpedFrom = -1;
+					const w = W[col];
+					const ws = WS[col];
+					if (ws !== 0) {
+						const jumpWord = ws === 1 ? w - 1 : w;
+						if (jumpWord >= 0) {
+							const prevBest = prevWordScore[jumpWord];
+							const prevCol = prevWordCol[jumpWord];
+							if (prevBest > 0 && prevCol < col) {
+								const jumpPenalty = C[prevRowOffset + prevCol - f0] > 1 ? -1 : 0;
+								const jumpScore = prevBest + 16 + B[col] + jumpPenalty;
+								if (jumpScore > matchScore) {
+									matchScore = jumpScore;
+									jumpedFrom = prevCol;
+								}
+							}
+						}
+					}
+					if (matchScore < s2) {
 						s1 += B[col];
 						consecutive = 0;
-					} else s1 += b;
+					} else {
+						s1 = matchScore;
+						if (jumpedFrom >= 0) consecutive = -(jumpedFrom + 1);
+						if (w >= 0 && matchScore > curWordScore[w]) {
+							curWordScore[w] = matchScore;
+							curWordCol[w] = col;
+						}
+					}
 				}
 				C[curCell] = consecutive;
 				inGapRow = s1 < s2;
@@ -2357,6 +2432,12 @@
 					maxScorePos = col;
 				}
 			}
+			const tmpScore = prevWordScore;
+			prevWordScore = curWordScore;
+			curWordScore = tmpScore;
+			const tmpCol = prevWordCol;
+			prevWordCol = curWordCol;
+			curWordCol = tmpCol;
 		}
 		const positions = withPos ? /* @__PURE__ */ new Set() : null;
 		let i = M - 1;
@@ -2371,6 +2452,13 @@
 			if (s > s1 && (s > s2 || s === s2 && preferMatch)) {
 				if (positions !== null) positions.add(j);
 				if (i === 0) break;
+				const cVal = C[I + j0];
+				if (cVal < 0) {
+					i--;
+					j = -cVal - 1;
+					preferMatch = true;
+					continue;
+				}
 				i--;
 			}
 			const nextRowIdx = I + width + j0 + 1;
@@ -2492,11 +2580,11 @@
 			const token_count = terms.length;
 			const len = concat_value.length;
 			const orderBonus = (token_count - 1) * 6;
-			return 16 * len + 10 * (len - 1) + 10 * (token_count + 1) + orderBonus;
+			return (16 * len + 10 * (len - 1) + 10 * (token_count + 1) + 1 + orderBonus) * 10;
 		}
 		#badScore(terms) {
 			const len = terms.join("").length;
-			return 16 * len + -3 * (len - 1);
+			return (16 * len + -3 * (len - 1)) * 10;
 		}
 		#normScore(value, score) {
 			const terms = BuildTerms(value);
@@ -2630,6 +2718,14 @@
 				}
 			}
 			const filtered_entries = this._dirty.filter((e) => e.matched === terms.length);
+			let queryLen = 0;
+			for (const term of terms) queryLen += term.length;
+			for (const entry of filtered_entries) {
+				const scaled = entry.score * 10;
+				const unmatched = entry.item.normalized.length - queryLen;
+				const penalty = unmatched > 0 ? unmatched : 0;
+				entry.score = scaled > penalty ? scaled - penalty : 1;
+			}
 			filtered_entries.sort((a, b) => {
 				if (a.score !== b.score) return b.score - a.score;
 				if (a.item.normalized.length !== b.item.normalized.length) return a.item.normalized.length - b.item.normalized.length;
