@@ -173,3 +173,9 @@ npm -w plugins/custom-autocomplete run demo:build
 ```
 
 The demo automatically loads `demo/data/amq-anime-list.json` (git-ignored) if present, and also provides a **Load JSON…** button to test any JSON array of title strings.
+
+---
+
+## Third-Party Licenses
+
+See [THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md) for the MIT license notice for [junegunn/fzf](https://github.com/junegunn/fzf) and the BSD 3-Clause license notice for [fzf](https://github.com/ajitid/fzf-for-js).
