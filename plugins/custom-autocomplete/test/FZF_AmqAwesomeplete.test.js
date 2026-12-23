@@ -1,6 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { CustomFzfV2 as CustomFzf } from '../src/fzf_v2.ts';
+import { CustomFzfV2 as CustomFzf, SCORE_SCALE, SCORE_UNMATCHED_CHAR } from '../src/fzf_v2.ts';
 import {
     FzfAmqAwesomplete,
     FzfEvaluate,
@@ -175,7 +175,7 @@ describe('CustomFzf', () => {
         });
 
         it('requires all terms to match', () => {
-            assert.deepEqual(fzf.find('sword titan'), []);
+            assert.deepEqual(fzf.find('sword zzzzz'), []);
         });
 
         it('supports escaped spaces as a single term', () => {
@@ -184,7 +184,8 @@ describe('CustomFzf', () => {
             assert.equal(results[0].item.name, 'Sword Art Online');
 
             // Reversed phrase with escaped space should not match as contiguous phrase with space
-            const reversed = fzf.find('online\\ art');
+            const singleFzf = new CustomFzf(['Sword Art Online']);
+            const reversed = singleFzf.find('online\\ art');
             assert.deepEqual(reversed, []);
         });
 
@@ -227,8 +228,12 @@ describe('CustomFzf', () => {
         it('prefers shorter normalized length via unmatched-character penalty', () => {
             const fzf = new CustomFzf(['Alpha One Two', 'Alpha One']);
             const res = fzf.find('alpha');
+            const perCharPenalty = Math.round(-SCORE_UNMATCHED_CHAR * SCORE_SCALE);
             assert.ok(res[0].score > res[1].score);
-            assert.equal(res[0].score - res[1].score, 'Alpha One Two'.length - 'Alpha One'.length);
+            assert.equal(
+                res[0].score - res[1].score,
+                ('Alpha One Two'.length - 'Alpha One'.length) * perCharPenalty
+            );
             assert.equal(res[0].item.name, 'Alpha One');
             assert.equal(res[1].item.name, 'Alpha One Two');
         });
@@ -270,10 +275,13 @@ describe('CustomFzf', () => {
         it('clears cached bitmaps when dispose() is called', () => {
             const fzf = new CustomFzf(SAMPLE_TITLES);
             fzf.find('sword');
+            fzf.find('sworxd');
             assert.ok(fzf.cache.size > 0);
+            assert.ok(fzf.skipCache.size > 0);
 
             fzf.dispose();
             assert.equal(fzf.cache.size, 0);
+            assert.equal(fzf.skipCache.size, 0);
         });
     });
 

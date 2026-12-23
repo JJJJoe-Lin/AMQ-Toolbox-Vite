@@ -1,14 +1,7 @@
 import {
-    BONUS_AFTER_PREV_END,
-    BONUS_AFTER_PREV_START,
     BONUS_BOUNDARY,
-    BONUS_BOUNDARY_DELIMITER,
-    BONUS_BOUNDARY_WHITE,
-    BONUS_CAMEL_123,
     BONUS_CONSECUTIVE,
     BONUS_FIRST_CHAR_MULTIPLIER,
-    BONUS_NON_WORD,
-    BONUS_TARGET_START,
     CHAR_DELIMITER,
     CHAR_LOWER,
     CHAR_NON_WORD,
@@ -18,8 +11,6 @@ import {
     SCORE_GAP_EXTENSION,
     SCORE_GAP_START,
     SCORE_MATCH,
-    SCORE_NEXT_WORD_JUMP,
-    SCORE_NEXT_WORD_JUMP_CONSECUTIVE,
     bonusFor,
     charClassOf,
     fuzzyMatchV2,
@@ -28,8 +19,8 @@ import {
     strToRunes,
 } from '../src/fzf/algo';
 import { BuildTerms } from '../src/fzf/common';
-import type { FzfItem } from '../src/fzf_v2';
-import { SCORE_SCALE } from '../src/fzf_v2';
+import type { FzfItem, FzfV2ScoringConfig } from '../src/fzf_v2';
+import { DEFAULT_V2_SCORING, SCORE_SCALE, maxSkipsForTerm } from '../src/fzf_v2';
 
 export interface ScorePart {
     label: string;
@@ -37,7 +28,7 @@ export interface ScorePart {
 }
 
 export interface BreakdownStep {
-    kind: 'match' | 'gap';
+    kind: 'match' | 'gap' | 'skip';
     pos?: number;
     char?: string;
     gapText?: string;
@@ -54,6 +45,7 @@ export interface TermBreakdown {
     end: number;
     prevStart: number;
     prevEnd: number;
+    skippedCount: number;
     steps: BreakdownStep[];
 }
 
@@ -145,11 +137,27 @@ function explainTermMatch(
     charInfo: ReturnType<typeof analyzeItemChars>,
     term: string,
     prevStart: number,
-    prevEnd: number
+    prevEnd: number,
+    allowSkip: boolean,
+    scoring: FzfV2ScoringConfig
 ): TermBreakdown {
     const pattern = normalizePatternRunes(strToRunes(term), false, true);
-    const match = fuzzyMatchV2(false, true, true, runes, pattern, true, breakdownSlab, prevStart, prevEnd);
+    const maxSkips = allowSkip ? maxSkipsForTerm(pattern.length, scoring.minTermLenForSkip) : 0;
+    const match = fuzzyMatchV2(
+        false,
+        true,
+        true,
+        runes,
+        pattern,
+        true,
+        breakdownSlab,
+        prevStart,
+        prevEnd,
+        maxSkips,
+        scoring
+    );
     const posList = match.positions ? [...match.positions].sort((a, b) => a - b) : [];
+    const skippedSet = new Set<number>(match.skipped ?? []);
     const { B, BLabel, W, WS } = charInfo;
 
     const steps: BreakdownStep[] = [];
@@ -157,14 +165,40 @@ function explainTermMatch(
     let consecutive = 0;
     let firstBonus = 0;
     let firstBonusLabel = '';
+    let matchIdx = 0;
+    let prevMatchedPos = -1;
+    let skippedBeforeNext = false;
+    let lastWasJump = false;
 
-    for (let k = 0; k < posList.length; k++) {
-        const pos = posList[k];
+    for (let pIdx = 0; pIdx < term.length; pIdx++) {
+        if (skippedSet.has(pIdx)) {
+            const skipCh = term[pIdx] ?? '';
+            replayed += scoring.scoreExtraChar;
+            steps.push({
+                kind: 'skip',
+                pos: pIdx,
+                char: skipCh,
+                parts: [{ label: 'SCORE_EXTRA_CHAR', value: scoring.scoreExtraChar }],
+                subtotal: scoring.scoreExtraChar,
+            });
+            consecutive = 0;
+            firstBonus = 0;
+            firstBonusLabel = '';
+            skippedBeforeNext = true;
+            lastWasJump = false;
+            continue;
+        }
+
+        if (matchIdx >= posList.length) {
+            break;
+        }
+
+        const pos = posList[matchIdx];
         const ch = normalized[pos] ?? '';
         const b = B[pos];
         const bName = BLabel[pos];
 
-        if (k === 0) {
+        if (matchIdx === 0) {
             const parts: ScorePart[] = [{ label: 'SCORE_MATCH', value: SCORE_MATCH }];
             if (b > 0) {
                 parts.push({
@@ -172,14 +206,14 @@ function explainTermMatch(
                     value: b * BONUS_FIRST_CHAR_MULTIPLIER,
                 });
             }
-            if (pos === 0) {
-                parts.push({ label: 'BONUS_TARGET_START', value: BONUS_TARGET_START });
+            if (pos === 0 && scoring.bonusTargetStart !== 0) {
+                parts.push({ label: 'BONUS_TARGET_START', value: scoring.bonusTargetStart });
             }
-            if (prevStart >= 0 && pos > prevStart) {
-                parts.push({ label: 'BONUS_AFTER_PREV_START', value: BONUS_AFTER_PREV_START });
+            if (prevStart >= 0 && pos > prevStart && scoring.bonusAfterPrevStart !== 0) {
+                parts.push({ label: 'BONUS_AFTER_PREV_START', value: scoring.bonusAfterPrevStart });
             }
-            if (prevEnd >= 0 && pos >= prevEnd) {
-                parts.push({ label: 'BONUS_AFTER_PREV_END', value: BONUS_AFTER_PREV_END });
+            if (prevEnd >= 0 && pos >= prevEnd && scoring.bonusAfterPrevEnd !== 0) {
+                parts.push({ label: 'BONUS_AFTER_PREV_END', value: scoring.bonusAfterPrevEnd });
             }
             const subtotal = parts.reduce((sum, p) => sum + p.value, 0);
             replayed += subtotal;
@@ -187,18 +221,25 @@ function explainTermMatch(
             consecutive = 1;
             firstBonus = b;
             firstBonusLabel = bName;
+            prevMatchedPos = pos;
+            matchIdx++;
+            skippedBeforeNext = false;
+            lastWasJump = false;
             continue;
         }
 
-        const prevPos = posList[k - 1];
-        if (pos === prevPos + 1) {
-            // Consecutive match
+        if (pos === prevMatchedPos + 1) {
             const parts: ScorePart[] = [{ label: 'SCORE_MATCH', value: SCORE_MATCH }];
             consecutive += 1;
             let effBonus = b;
             let effLabel = bName;
 
-            if (b >= BONUS_BOUNDARY && b > firstBonus) {
+            if (skippedBeforeNext) {
+                // Immediately after a skipped query char, consecutive resets to 1 (no firstBonus propagation)
+                consecutive = 1;
+                firstBonus = b;
+                firstBonusLabel = bName;
+            } else if (b >= BONUS_BOUNDARY && b > firstBonus) {
                 consecutive = 1;
                 firstBonus = b;
                 firstBonusLabel = bName;
@@ -215,19 +256,25 @@ function explainTermMatch(
             if (effBonus > 0) {
                 parts.push({ label: effLabel, value: effBonus });
             }
+            if (lastWasJump && WS[pos] === 0 && scoring.scoreConsecutiveAfterJump !== 0) {
+                parts.push({ label: 'SCORE_CONSECUTIVE_AFTER_JUMP', value: scoring.scoreConsecutiveAfterJump });
+            }
             const subtotal = parts.reduce((sum, p) => sum + p.value, 0);
             replayed += subtotal;
             steps.push({ kind: 'match', pos, char: ch, parts, subtotal });
+            lastWasJump = false;
         } else {
-            // Either a next-word / uppercase / delimiter jump OR a normal gap
             const ws = WS[pos];
             const w = W[pos];
             const jumpWord = ws === 1 ? w - 1 : w;
-            const gapLen = pos - prevPos - 1;
+            const gapLen = pos - prevMatchedPos - 1;
             const rawGapCost = SCORE_GAP_START + (gapLen - 1) * SCORE_GAP_EXTENSION;
             const fromConsec = consecutive > 1;
-            const jumpVal = fromConsec ? SCORE_NEXT_WORD_JUMP_CONSECUTIVE : SCORE_NEXT_WORD_JUMP;
-            const isJump = ws !== 0 && jumpWord >= 0 && W[prevPos] === jumpWord && jumpVal > rawGapCost;
+            const extraConsec = consecutive > 2 ? consecutive - 2 : 0;
+            const jumpVal = fromConsec
+                ? scoring.scoreNextWordJumpConsecutive + extraConsec * scoring.scoreNextWordJumpConsecutiveExt
+                : scoring.scoreNextWordJump;
+            const isJump = ws !== 0 && jumpWord >= 0 && W[prevMatchedPos] === jumpWord && jumpVal > rawGapCost;
 
             const parts: ScorePart[] = [{ label: 'SCORE_MATCH', value: SCORE_MATCH }];
             if (b > 0) {
@@ -235,10 +282,24 @@ function explainTermMatch(
             }
 
             if (isJump) {
-                const jumpLabel = fromConsec
-                    ? 'SCORE_NEXT_WORD_JUMP_CONSECUTIVE'
-                    : 'SCORE_NEXT_WORD_JUMP';
-                parts.push({ label: jumpLabel, value: jumpVal });
+                if (fromConsec) {
+                    if (scoring.scoreNextWordJumpConsecutive !== 0) {
+                        parts.push({
+                            label: 'SCORE_NEXT_WORD_JUMP_CONSECUTIVE',
+                            value: scoring.scoreNextWordJumpConsecutive,
+                        });
+                    }
+                    if (extraConsec > 0 && scoring.scoreNextWordJumpConsecutiveExt !== 0) {
+                        parts.push({
+                            label: `SCORE_NEXT_WORD_JUMP_CONSECUTIVE_EXT ×${extraConsec}`,
+                            value: extraConsec * scoring.scoreNextWordJumpConsecutiveExt,
+                        });
+                    }
+                } else if (scoring.scoreNextWordJump !== 0) {
+                    parts.push({ label: 'SCORE_NEXT_WORD_JUMP', value: scoring.scoreNextWordJump });
+                } else {
+                    parts.push({ label: 'SCORE_NEXT_WORD_JUMP', value: 0 });
+                }
             } else {
                 const gapParts: ScorePart[] = [{ label: 'SCORE_GAP_START', value: SCORE_GAP_START }];
                 if (gapLen > 1) {
@@ -258,7 +319,7 @@ function explainTermMatch(
                 steps.push({
                     kind: 'gap',
                     gapLen,
-                    gapText: normalized.slice(prevPos + 1, pos),
+                    gapText: normalized.slice(prevMatchedPos + 1, pos),
                     parts: gapParts,
                     subtotal: gapSubtotal,
                 });
@@ -270,7 +331,12 @@ function explainTermMatch(
             consecutive = 1;
             firstBonus = b;
             firstBonusLabel = bName;
+            lastWasJump = isJump;
         }
+
+        prevMatchedPos = pos;
+        matchIdx++;
+        skippedBeforeNext = false;
     }
 
     return {
@@ -281,11 +347,17 @@ function explainTermMatch(
         end: match.end,
         prevStart,
         prevEnd,
+        skippedCount: skippedSet.size,
         steps,
     };
 }
 
-export function explainV2Score(item: FzfItem, normalizedQuery: string): V2ScoreBreakdown {
+export function explainV2Score(
+    item: FzfItem,
+    normalizedQuery: string,
+    allowSkip = true,
+    scoring: FzfV2ScoringConfig = DEFAULT_V2_SCORING
+): V2ScoreBreakdown {
     const terms = BuildTerms(normalizedQuery);
     const charInfo = analyzeItemChars(item.runes);
 
@@ -297,7 +369,7 @@ export function explainV2Score(item: FzfItem, normalizedQuery: string): V2ScoreB
 
     for (const term of terms) {
         queryLen += term.length;
-        const tb = explainTermMatch(item.normalized, item.runes, charInfo, term, prevStart, prevEnd);
+        const tb = explainTermMatch(item.normalized, item.runes, charInfo, term, prevStart, prevEnd, allowSkip, scoring);
         termBreakdowns.push(tb);
         rawTotal += tb.score;
         prevStart = tb.start;
@@ -306,8 +378,10 @@ export function explainV2Score(item: FzfItem, normalizedQuery: string): V2ScoreB
 
     const scaledTotal = rawTotal * SCORE_SCALE;
     const unmatched = Math.max(0, item.normalized.length - queryLen);
-    const lengthPenalty = unmatched > 0 ? -unmatched : 0;
-    const finalScore = scaledTotal > unmatched ? scaledTotal - unmatched : 1;
+    const penaltyFactor = -scoring.scoreUnmatchedChar * SCORE_SCALE;
+    const penaltyAbs = unmatched > 0 && penaltyFactor > 0 ? Math.round(unmatched * penaltyFactor) : 0;
+    const lengthPenalty = -penaltyAbs;
+    const finalScore = scaledTotal > penaltyAbs ? scaledTotal - penaltyAbs : 1;
 
     return {
         title: item.name,

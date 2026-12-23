@@ -480,6 +480,14 @@ h1 {
     color: var(--diff);
 }
 
+.sp-step-skip {
+    background: rgba(242, 139, 130, 0.12);
+}
+
+.sp-step-skip .sp-pos {
+    color: var(--only);
+}
+
 .sp-parts {
     display: flex;
     flex-wrap: wrap;
@@ -530,4 +538,95 @@ h1 {
     color: var(--muted);
     font-size: 0.71rem;
     font-style: italic;
+}
+
+.tuning-panel {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 12px;
+}
+
+.tuning-summary {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+    user-select: none;
+    list-style: none;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.tuning-summary::-webkit-details-marker {
+    display: none;
+}
+
+.tuning-summary::before {
+    content: "▸";
+    color: var(--muted);
+    font-size: 0.85rem;
+    transition: transform 0.15s;
+}
+
+.tuning-panel[open] > .tuning-summary::before {
+    transform: rotate(90deg);
+}
+
+.tuning-title {
+    margin-right: auto;
+}
+
+.btn-small {
+    padding: 3px 8px;
+    font-size: 0.75rem;
+}
+
+.tuning-grid {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
+    gap: 8px 14px;
+}
+
+.tuning-item {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.tuning-item-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.72rem;
+}
+
+.tuning-label {
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tuning-val {
+    color: var(--text);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.tuning-val.is-modified {
+    color: var(--diff);
+}
+
+.tuning-slider {
+    width: 100%;
+    margin: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
 }

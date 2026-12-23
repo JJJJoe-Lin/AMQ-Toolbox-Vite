@@ -9,9 +9,12 @@ import {
     BONUS_CAMEL_123,
     BONUS_FIRST_CHAR_MULTIPLIER,
     BONUS_TARGET_START,
+    SCORE_CONSECUTIVE_AFTER_JUMP,
+    SCORE_EXTRA_CHAR,
     SCORE_MATCH,
     SCORE_NEXT_WORD_JUMP,
     SCORE_NEXT_WORD_JUMP_CONSECUTIVE,
+    SCORE_NEXT_WORD_JUMP_CONSECUTIVE_EXT,
     fuzzyMatchV1,
     fuzzyMatchV2,
     makeSlab,
@@ -25,7 +28,7 @@ import {
     setBitmapBit,
 } from '../src/fzf/cache.ts';
 import { CustomFzf } from '../src/fzf.ts';
-import { CustomFzfV2, SCORE_SCALE } from '../src/fzf_v2.ts';
+import { CustomFzfV2, SCORE_SCALE, SCORE_UNMATCHED_CHAR } from '../src/fzf_v2.ts';
 
 describe('fzf algo (junegunn/fzf port)', () => {
     const slab = makeSlab();
@@ -175,11 +178,13 @@ describe('fzf algo (junegunn/fzf port)', () => {
     it('ranks in-order multi-term matches higher and highlights in-order occurrences in CustomFzfV2', () => {
         const fzf = new CustomFzfV2(['bf af', 'afoo bfoo']);
         const res = fzf.find('a b');
+        const perCharPenalty = Math.round(-SCORE_UNMATCHED_CHAR * SCORE_SCALE);
         assert.equal(res[0].item.name, 'afoo bfoo');
         assert.equal(res[1].item.name, 'bf af');
         assert.equal(
             res[0].score - res[1].score,
-            (BONUS_AFTER_PREV_START + BONUS_AFTER_PREV_END) * SCORE_SCALE - ('afoo bfoo'.length - 'bf af'.length)
+            (BONUS_AFTER_PREV_START + BONUS_AFTER_PREV_END) * SCORE_SCALE -
+                ('afoo bfoo'.length - 'bf af'.length) * perCharPenalty
         );
 
         // Highlights the 'b' after 'a' in "Bfoo Afoo Bbar"
@@ -222,13 +227,31 @@ describe('fzf algo (junegunn/fzf port)', () => {
         assert.deepEqual([...mha.positions].sort((a, b) => a - b), [0, 3, 8]);
 
         // "afoo bfoo afoo" for "aba": 2 jumps from non-consecutive -> 2 * SCORE_NEXT_WORD_JUMP (-2)
-        // "abfoo afoo" for "aba": 1 jump from consecutive -> SCORE_NEXT_WORD_JUMP_CONSECUTIVE (-3)
+        // "abfoo afoo" for "aba": 1 jump from consecutive (C=2) -> SCORE_NEXT_WORD_JUMP_CONSECUTIVE (-3)
+        // "afoo bcfooooooooo" for "abc": 1 jump (-1) + consecutive after jump (-2) = -3 -> loses to "afoo bfoo cfoo" (-2)
         const pureAcronym = fuzzyMatchV2(false, true, true, strToRunes('afoo bfoo afoo'), strToRunes('aba'), true, slab);
         const mixedConsec = fuzzyMatchV2(false, true, true, strToRunes('abfoo afoo'), strToRunes('aba'), true, slab);
         assert.equal(pureAcronym.score, dallos.score + 2 * SCORE_NEXT_WORD_JUMP);
         assert.equal(mixedConsec.score, dallos.score + SCORE_NEXT_WORD_JUMP_CONSECUTIVE);
         assert.ok(pureAcronym.score > mixedConsec.score);
         assert.deepEqual([...pureAcronym.positions].sort((a, b) => a - b), [0, 5, 10]);
+
+        const abcAcronym = fuzzyMatchV2(false, true, true, strToRunes('afoo bfoo cfoo'), strToRunes('abc'), true, slab);
+        const abcJumpConsec = fuzzyMatchV2(false, true, true, strToRunes('afoo bcfooooooooo'), strToRunes('abc'), true, slab);
+        assert.equal(abcJumpConsec.score, dallos.score + SCORE_NEXT_WORD_JUMP + SCORE_CONSECUTIVE_AFTER_JUMP);
+        assert.ok(abcAcronym.score > abcJumpConsec.score);
+
+        // Additional penalty when jumping out of a longer consecutive run (C > 2):
+        // "afoo bfoo cfoo dfoo" (3 * -1 = -3) beats "abcfoo dfoo" (C=3 -> -3 + -1 = -4)
+        const abcdContig = fuzzyMatchV2(false, true, true, strToRunes('abcdfoo'), strToRunes('abcd'), false, slab);
+        const abcdAcronym = fuzzyMatchV2(false, true, true, strToRunes('afoo bfoo cfoo dfoo'), strToRunes('abcd'), false, slab);
+        const abcdConsec3 = fuzzyMatchV2(false, true, true, strToRunes('abcfoo dfoo'), strToRunes('abcd'), false, slab);
+        assert.equal(abcdAcronym.score, abcdContig.score + 3 * SCORE_NEXT_WORD_JUMP);
+        assert.equal(
+            abcdConsec3.score,
+            abcdContig.score + SCORE_NEXT_WORD_JUMP_CONSECUTIVE + SCORE_NEXT_WORD_JUMP_CONSECUTIVE_EXT
+        );
+        assert.ok(abcdAcronym.score > abcdConsec3.score);
 
         // Jumping across a skipped word (word 0 -> word 2) still pays full gap penalty
         const adjacent = fuzzyMatchV2(false, true, true, strToRunes('Date Live'), strToRunes('dl'), false, slab);
@@ -264,15 +287,86 @@ describe('fzf algo (junegunn/fzf port)', () => {
         assert.deepEqual([...skipDelim.positions].sort((a, b) => a - b), [0, 8]);
     });
 
-    it('applies fixed-point length penalty (score * 10 - unmatched) in CustomFzfV2', () => {
+    it('applies fixed-point length penalty (SCORE_UNMATCHED_CHAR * SCORE_SCALE) in CustomFzfV2', () => {
         const shortTitle = 'Jujutsu Kaisen';
         const extra = ' '.repeat(1) + 'x'.repeat(25);
         const longTitle = shortTitle + extra;
         const fzf = new CustomFzfV2([longTitle, shortTitle]);
         const res = fzf.find('jjk');
+        const perCharPenalty = Math.round(-SCORE_UNMATCHED_CHAR * SCORE_SCALE);
         assert.equal(res[0].item.name, shortTitle);
         assert.equal(res[1].item.name, longTitle);
-        assert.equal(res[0].score - res[1].score, extra.length);
+        assert.equal(res[0].score - res[1].score, extra.length * perCharPenalty);
+    });
+
+    it('tolerates an extra character in query (middle, start, end, and transposition)', () => {
+        // Middle extra char: "fooxbar" matches "foobar"
+        const mid = fuzzyMatchV2(false, true, true, strToRunes('foobar'), strToRunes('fooxbar'), true, slab, -1, -1, 1);
+        assert.equal(mid.start, 0);
+        assert.equal(mid.end, 6);
+        assert.deepEqual([...mid.positions].sort((a, b) => a - b), [0, 1, 2, 3, 4, 5]);
+        assert.deepEqual(mid.skipped, [3]);
+
+        // Leading extra char: "xfoobar" matches "foobar" with exact SCORE_EXTRA_CHAR penalty
+        const exact = fuzzyMatchV2(false, true, true, strToRunes('foobar'), strToRunes('foobar'), true, slab, -1, -1, 1);
+        const lead = fuzzyMatchV2(false, true, true, strToRunes('foobar'), strToRunes('xfoobar'), true, slab, -1, -1, 1);
+        assert.equal(lead.score, exact.score + SCORE_EXTRA_CHAR);
+        assert.deepEqual([...lead.positions].sort((a, b) => a - b), [0, 1, 2, 3, 4, 5]);
+        assert.deepEqual(lead.skipped, [0]);
+
+        // Trailing extra char: "foobarx" matches "foobar" with exact SCORE_EXTRA_CHAR penalty
+        const trail = fuzzyMatchV2(false, true, true, strToRunes('foobar'), strToRunes('foobarx'), true, slab, -1, -1, 1);
+        assert.equal(trail.score, exact.score + SCORE_EXTRA_CHAR);
+        assert.deepEqual([...trail.positions].sort((a, b) => a - b), [0, 1, 2, 3, 4, 5]);
+        assert.deepEqual(trail.skipped, [6]);
+
+        // Exact 0-skip match beats 1-skip match in fuzzyMatchV2
+        const exactRes = fuzzyMatchV2(false, true, true, strToRunes('fooxbar'), strToRunes('fooxbar'), false, slab, -1, -1, 1);
+        assert.ok(exactRes.score > mid.score);
+
+        // Typo query with no exact match still finds target via CustomFzfV2 (including incremental typing)
+        const fzfTypo = new CustomFzfV2(['foobar', 'Steins;Gate', 'Date A Live']);
+        // Simulate typing f -> fo -> foo -> foox -> fooxb -> fooxba -> fooxbar (crossing skip threshold)
+        fzfTypo.find('f');
+        fzfTypo.find('fo');
+        fzfTypo.find('foo');
+        fzfTypo.find('foox');
+        fzfTypo.find('fooxb');
+        fzfTypo.find('fooxba');
+        const typoRes = fzfTypo.find('fooxbar');
+        assert.equal(typoRes.length, 1);
+        assert.equal(typoRes[0].item.name, 'foobar');
+        assert.deepEqual([...typoRes[0].positions].sort((a, b) => a - b), [0, 1, 2, 3, 4, 5]);
+
+        // Short queries (< MIN_TERM_LEN_FOR_SKIP) stay strict (0 skips)
+        assert.deepEqual(fzfTypo.find('foox'), []);
+    });
+
+    it('runs 1-skip fallback lazily only when no exact match exists or top normScore < 0.5', () => {
+        // Even a single strong exact match (normScore >= 0.5) stays on the fast 0-skip path
+        const fzfStrong = new CustomFzfV2(['fooxbar', 'foobar']);
+        const resStrong = fzfStrong.find('fooxbar');
+        assert.equal(fzfStrong.lastUsedSkipFallback, false);
+        assert.equal(fzfStrong.skipCache.size, 0);
+        assert.equal(resStrong.length, 1);
+        assert.equal(resStrong[0].item.name, 'fooxbar');
+
+        // Zero exact matches triggers 1-skip fallback
+        const fzfNone = new CustomFzfV2(['foobar', 'Steins;Gate']);
+        const resNone = fzfNone.find('fooxbar');
+        assert.equal(fzfNone.lastUsedSkipFallback, true);
+        assert.equal(resNone.length, 1);
+        assert.equal(resNone[0].item.name, 'foobar');
+
+        // Weak scattered exact matches (normScore < 0.5) triggers 1-skip fallback
+        const weakExact = Array.from(
+            { length: 12 },
+            (_, i) => `zfzzzzozzzzoxzzzbzzzzazzzzrzzzz${i}`
+        );
+        const fzfWeak = new CustomFzfV2([...weakExact, 'foobar']);
+        const resWeak = fzfWeak.find('fooxbar');
+        assert.equal(fzfWeak.lastUsedSkipFallback, true);
+        assert.equal(resWeak[0].item.name, 'foobar');
     });
 });
 

@@ -65,12 +65,16 @@ Defined in [`src/fzf/common.ts`](./src/fzf/common.ts) and [`src/fzf/algo.ts`](./
 | `BONUS_CAMEL_123` | `7` | `lower → UPPER` (CamelCase) or `non-digit → digit` transition |
 | `BONUS_CONSECUTIVE` | `4` | Minimum bonus for consecutive matched characters |
 | `BONUS_FIRST_CHAR_MULTIPLIER` | `2` | Multiplier applied to the first matched character's boundary bonus |
-| `BONUS_TARGET_START` | `2` | Extra bonus when the match starts at index `0` of the title |
+| `BONUS_TARGET_START` | `1` | Extra bonus when the match starts at index `0` of the title |
 | `SCORE_NEXT_WORD_JUMP` | `-1` | Jump penalty when jumping to the next word from a non-consecutive match |
-| `SCORE_NEXT_WORD_JUMP_CONSECUTIVE` | `-3` | Jump penalty when jumping to the next word out of a consecutive run (`C > 1`) |
+| `SCORE_NEXT_WORD_JUMP_CONSECUTIVE` | `-3` | Jump penalty when jumping to the next word out of a consecutive run (`C === 2`) |
+| `SCORE_NEXT_WORD_JUMP_CONSECUTIVE_EXT` | `-1` | Additional jump penalty per extra consecutive char when `C > 2` (`-3 - (C - 2)`) |
+| `SCORE_CONSECUTIVE_AFTER_JUMP` | `-2` | One-time penalty when matching a consecutive non-word-start char right after a jump |
 | `BONUS_AFTER_PREV_START` | `2` | Multi-term positional bonus when term `t` starts after term `t - 1`'s `start` |
 | `BONUS_AFTER_PREV_END` | `4` | Additional multi-term bonus when term `t` starts at or after term `t - 1`'s `end` |
-| `SCORE_SCALE` | `10` | Fixed-point scale factor applied in `CustomFzfV2` (`finalScore = rawScore * 10 - unmatched`) |
+| `SCORE_EXTRA_CHAR` | `-16` | Penalty for skipping an extra (unmatched) character in the query (`M >= 5`, up to 1 per term) |
+| `SCORE_UNMATCHED_CHAR` | `-0.2` | Length penalty per unmatched character in the title (applied in fixed-point tenths) |
+| `SCORE_SCALE` | `10` | Fixed-point scale factor applied in `CustomFzfV2` (`finalScore = rawScore * 10 - round(unmatched * 2)`) |
 
 ### 2. Single-Term Matching (`fuzzyMatchV2` in [`src/fzf/algo.ts`](./src/fzf/algo.ts))
 
@@ -95,24 +99,29 @@ Matching runs in four phases using a reusable pre-allocated `Slab` (`Int16Array`
 1. **Row-0 `max(score, gapScore)` fix**:
    - Upstream `fzf` unconditionally overwrites `H0[pos]` whenever `T[pos] === pattern[0]`, which causes a repeated lowercase occurrence of the first letter (e.g., the second `a` in **`A`**`tt`**`a`**`ck on Titan` for `"aot"`) to reset the carried word-start score from `31` down to `16`.
    - Keeping `gapScore` whenever `score < gapScore` preserves the higher word-start score.
-2. **Target-start bonus (`BONUS_TARGET_START = +2`)**:
+2. **Target-start bonus (`BONUS_TARGET_START = +1`)**:
    - Rewards matches beginning at `pos === 0` so titles starting with the query outrank identical matches appearing later in a title.
 3. **Next-word-initial, CamelCase, and delimiter jumps (acronym support)**:
    - Word starts (`WS[pos] = 1`) trigger on transitions from whitespace/punctuation/delimiters as well as CamelCase uppercase (`currClass === CHAR_UPPER && prevClass !== CHAR_UPPER`, keeping ALL-CAPS runs like `GUNDAM` as a single word).
    - Delimiters (`/ , : ; |`) are marked `WS[pos] = 2` attached to the preceding word (without incrementing `wordCount`), so queries can either jump through a delimiter (`s;g` → `Steins;Gate`, `f/s` → `Fate/stay night`, `n:s` → `Naruto: Shippuuden`) or skip over it (`ns` → `Naruto: Shippuuden`, `fmab` → `Fullmetal Alchemist: Brotherhood`).
    - When jumping from a **non-consecutive** match (`C <= 1`), the jump penalty is `SCORE_NEXT_WORD_JUMP` (`-1`) — keeping pure contiguous prefixes (`Dallos`) slightly ahead of pure word-initial acronyms (`Date A Live`) while still eliminating multi-character word gaps.
-   - When jumping out of a **consecutive** run (`C > 1`), the jump incurs `SCORE_NEXT_WORD_JUMP_CONSECUTIVE` (`-3`), so pure acronyms (`afoo bfoo afoo`, `-2` across two jumps) outscore mixed prefix+jump matches (`abfoo afoo`, `-3`).
+   - When jumping out of a **consecutive** run (`C > 1`), the jump incurs `SCORE_NEXT_WORD_JUMP_CONSECUTIVE` (`-3`) plus `SCORE_NEXT_WORD_JUMP_CONSECUTIVE_EXT` (`-1`) for each extra consecutive char beyond `2` (`-4` for `C = 3`, `-5` for `C = 4`, etc.), and matching a consecutive non-word-start character immediately after a jump incurs `SCORE_CONSECUTIVE_AFTER_JUMP` (`-2`). This keeps pure acronyms (`afoo bfoo cfoo` / `afoo bfoo cfoo dfoo`) ahead of mixed prefix+jump matches in both directions (`abfoo cfoo`, `afoo bcfoo`, `abcfoo dfoo`).
    - Skipping an entire word (e.g. word 0 → word 2) still pays normal gap penalties.
 4. **In-DP multi-term positional bonuses**:
    - For multi-term queries (`"a b"`), `CustomFzfV2` passes the previous term's `(lastStart, lastEnd)` into `fuzzyMatchV2` for the next term.
    - Row 0 adds `+BONUS_AFTER_PREV_START` (`+2`) when `pos > prevStart` and `+BONUS_AFTER_PREV_END` (`+4`) when `pos >= prevEnd`.
    - Eliminates the need for a secondary concatenated matching pass, keeps `ChunkCache` valid, and ensures DP picks and highlights the in-order occurrence (e.g., `"a b"` on `"Bfoo Afoo Bbar"` highlights `Afoo` and `Bbar`).
-5. **Fixed-point length penalty (`SCORE_SCALE = 10`)**:
-   - After all terms match, `CustomFzfV2` scales each entry's score to integer tenths and subtracts unmatched characters:
+5. **Fixed-point length penalty (`SCORE_SCALE = 10`, `SCORE_UNMATCHED_CHAR = -0.2`)**:
+   - After all terms match, `CustomFzfV2` scales each entry's score to integer tenths and subtracts `Math.round(unmatched * (-SCORE_UNMATCHED_CHAR) * SCORE_SCALE)` (`2` tenths per unmatched char by default):
      ```ts
-     entry.score = Math.max(1, rawScore * 10 - Math.max(0, normalized.length - queryLen));
+     entry.score = Math.max(1, rawScore * 10 - Math.round(Math.max(0, normalized.length - queryLen) * 2));
      ```
-   - Equivalent to `-0.1` per unmatched character using exact integer arithmetic (no floating-point drift and no step cliffs).
+   - Equivalent to `-0.2` per unmatched character using exact integer arithmetic (no floating-point drift and no step cliffs).
+6. **Lazy extra-character (insertion typo) fallback (`SCORE_EXTRA_CHAR = -16`, `MIN_TERM_LEN_FOR_SKIP = 5`)**:
+   - `CustomFzfV2` always runs the fast 0-skip pass first (using `cache`).
+   - Only when a term has length `>= 5` **and** there is no exact match or the top exact match has a normalized score `< 0.5` (`LAZY_SKIP_NORM_THRESHOLD`) does it lazily run a 1-skip fallback pass (`fuzzyMatchV2WithSkips` with `skipCache`).
+   - Uses a fast `O(N)` 1-skip ASCII pre-check (`asciiFuzzyCheckWithSkips`), a 2-layer Smith-Waterman DP (`s = 0` exact, `s = 1` with 1 skipped query char), and an explicit parent action table `P` for exact backtracking.
+   - Tolerates an extra character at the start (`xfoobar`), middle (`fooxbar`), or end (`foobarx`), as well as adjacent transpositions (`naurto` → `Naruto`), with zero speed overhead on clean queries and strict cache monotonicity across the `M < 5` / `M >= 5` threshold.
 
 ### 4. Chunk Bitmap Cache (`ChunkCache` in [`src/fzf/cache.ts`](./src/fzf/cache.ts))
 

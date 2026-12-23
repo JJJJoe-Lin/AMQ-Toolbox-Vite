@@ -1,6 +1,6 @@
 import { CustomFzf } from '../src/fzf';
-import { CustomFzfV2, SCORE_SCALE } from '../src/fzf_v2';
-import type { FinderResult } from '../src/fzf_v2';
+import { CustomFzfV2, DEFAULT_V2_SCORING, SCORE_SCALE } from '../src/fzf_v2';
+import type { FinderResult, FzfV2ScoringConfig } from '../src/fzf_v2';
 import { NormalizeName } from '../src/fzf/common';
 import type { FzfMatchEntry } from '../src/fzf/common';
 import { explainV2Score } from './scoreBreakdown';
@@ -31,6 +31,115 @@ const v2CountEl = document.getElementById('v2-count') as HTMLSpanElement;
 const v2ExtraEl = document.getElementById('v2-extra') as HTMLSpanElement;
 const v2ResultsEl = document.getElementById('v2-results') as HTMLUListElement;
 const popoverEl = document.getElementById('score-popover') as HTMLDivElement;
+const tuningControlsEl = document.getElementById('tuning-controls') as HTMLDivElement;
+const tuningModifiedEl = document.getElementById('tuning-modified') as HTMLSpanElement;
+const resetScoringBtn = document.getElementById('reset-scoring-btn') as HTMLButtonElement;
+
+interface TuningControlDef {
+    key: keyof FzfV2ScoringConfig;
+    label: string;
+    min: number;
+    max: number;
+    step: number;
+    decimals?: number;
+    description: string;
+}
+
+const TUNING_CONTROLS: TuningControlDef[] = [
+    {
+        key: 'bonusTargetStart',
+        label: 'BONUS_TARGET_START',
+        min: 0,
+        max: 10,
+        step: 1,
+        description: 'Extra bonus when match starts at index 0 of title',
+    },
+    {
+        key: 'bonusAfterPrevStart',
+        label: 'BONUS_AFTER_PREV_START',
+        min: 0,
+        max: 10,
+        step: 1,
+        description: 'Multi-term bonus when term starts after previous term start',
+    },
+    {
+        key: 'bonusAfterPrevEnd',
+        label: 'BONUS_AFTER_PREV_END',
+        min: 0,
+        max: 15,
+        step: 1,
+        description: 'Additional multi-term bonus when term starts at/after previous term end',
+    },
+    {
+        key: 'scoreNextWordJump',
+        label: 'SCORE_NEXT_WORD_JUMP',
+        min: -6,
+        max: 0,
+        step: 1,
+        description: 'Penalty when jumping to next word/uppercase/delimiter from non-consecutive match',
+    },
+    {
+        key: 'scoreNextWordJumpConsecutive',
+        label: 'SCORE_NEXT_WORD_JUMP_CONSEC',
+        min: -10,
+        max: 0,
+        step: 1,
+        description: 'Penalty when jumping to next word out of a consecutive run (C = 2)',
+    },
+    {
+        key: 'scoreNextWordJumpConsecutiveExt',
+        label: 'SCORE_NEXT_WORD_JUMP_CONSEC_EXT',
+        min: -5,
+        max: 0,
+        step: 1,
+        description: 'Extra penalty per char beyond C = 2 when jumping out of a consecutive run',
+    },
+    {
+        key: 'scoreConsecutiveAfterJump',
+        label: 'SCORE_CONSECUTIVE_AFTER_JUMP',
+        min: -8,
+        max: 0,
+        step: 1,
+        description: 'One-time penalty when matching a consecutive char immediately after a jump',
+    },
+    {
+        key: 'scoreExtraChar',
+        label: 'SCORE_EXTRA_CHAR',
+        min: -40,
+        max: 0,
+        step: 1,
+        description: 'Penalty for skipping an extra (unmatched) character in query',
+    },
+    {
+        key: 'scoreUnmatchedChar',
+        label: 'SCORE_UNMATCHED_CHAR',
+        min: -1,
+        max: 0,
+        step: 0.05,
+        decimals: 2,
+        description: 'Length penalty per unmatched character in the title (scaled by SCORE_SCALE = 10)',
+    },
+    {
+        key: 'lazySkipNormThreshold',
+        label: 'LAZY_SKIP_NORM_THRESHOLD',
+        min: 0,
+        max: 1,
+        step: 0.05,
+        decimals: 2,
+        description: 'Run 1-skip typo fallback only when no exact match or top normScore < threshold',
+    },
+    {
+        key: 'minTermLenForSkip',
+        label: 'MIN_TERM_LEN_FOR_SKIP',
+        min: 3,
+        max: 10,
+        step: 1,
+        description: 'Minimum term length eligible for 1-skip typo fallback',
+    },
+];
+
+const currentScoring: FzfV2ScoringConfig = { ...DEFAULT_V2_SCORING };
+const sliderRefs = new Map<keyof FzfV2ScoringConfig, { input: HTMLInputElement; valEl: HTMLSpanElement; def: TuningControlDef }>();
 
 let animeList: string[] = [];
 let fzfV1: CustomFzf | null = null;
@@ -38,6 +147,7 @@ let fzfV2: CustomFzfV2 | null = null;
 let v1WarmupPollId: number | null = null;
 
 let lastNormalizedQuery = '';
+let lastV2UsedSkipFallback = false;
 let shownV1Entries: FzfMatchEntry[] = [];
 let shownV2Entries: FinderResult[] = [];
 const v2BreakdownCache = new Map<number, V2ScoreBreakdown>();
@@ -107,7 +217,9 @@ function updateEngineExtras(): void {
         v1ExtraEl.textContent = 'index: —';
     }
     if (fzfV2) {
-        v2ExtraEl.textContent = `cache: ${fzfV2.cache.size}`;
+        const totalCache = fzfV2.cache.size + fzfV2.skipCache.size;
+        const modeTag = fzfV2.lastUsedSkipFallback ? ' · 1-skip' : '';
+        v2ExtraEl.textContent = `cache: ${totalCache}${modeTag}`;
     } else {
         v2ExtraEl.textContent = 'cache: —';
     }
@@ -125,7 +237,7 @@ function initEngines(list: string[]): void {
     const t1Elapsed = performance.now() - t1Start;
 
     const t2Start = performance.now();
-    fzfV2 = new CustomFzfV2(animeList);
+    fzfV2 = new CustomFzfV2(animeList, currentScoring);
     const t2Elapsed = performance.now() - t2Start;
 
     v1InitEl.textContent = `init: ${formatMs(t1Elapsed)}`;
@@ -166,7 +278,9 @@ function renderList(
         const entry = top[i];
         const name = entry.item.name;
         const highlighted = highlightName(name, entry.positions);
-        const normScore = clamp01(entry.getNormScore(normalizedQuery));
+        const rawNorm = entry.getNormScore(normalizedQuery);
+        const normScore = clamp01(rawNorm);
+        const normText = Number.isFinite(rawNorm) ? rawNorm.toFixed(2) : '—';
         const hue = Math.round(120 * normScore * normScore);
 
         const otherRank = otherRanks.get(name);
@@ -183,8 +297,8 @@ function renderList(
 
         const scoreText =
             scoreScale > 1
-                ? `s:${(entry.score / scoreScale).toFixed(1)}`
-                : `s:${entry.score} b:${entry.basic_score}`;
+                ? `s:${(entry.score / scoreScale).toFixed(1)} n:${normText}`
+                : `s:${entry.score} b:${entry.basic_score} n:${normText}`;
 
         htmlParts.push(
             `<li class="result-item" data-idx="${i}">` +
@@ -208,10 +322,11 @@ function formatSigned(val: number): string {
 function renderV2PopoverHtml(entry: FinderResult, normalizedQuery: string): string {
     let bd = v2BreakdownCache.get(entry.item.index);
     if (!bd) {
-        bd = explainV2Score(entry.item, normalizedQuery);
+        bd = explainV2Score(entry.item, normalizedQuery, lastV2UsedSkipFallback, currentScoring);
         v2BreakdownCache.set(entry.item.index, bd);
     }
-    const normPct = Math.round(clamp01(entry.getNormScore(normalizedQuery)) * 100);
+    const rawNorm = entry.getNormScore(normalizedQuery);
+    const normLabel = Number.isFinite(rawNorm) ? rawNorm.toFixed(2) : '—';
     const termBlocks = bd.terms.map((t, idx) => {
         const prevInfo = t.prevStart >= 0 ? ` <span class="sp-part-name">(prev [${t.prevStart},${t.prevEnd}))</span>` : '';
         const diffNote =
@@ -227,6 +342,16 @@ function renderV2PopoverHtml(entry: FinderResult, normalizedQuery: string): stri
                     })
                     .join('');
                 const subCls = step.subtotal >= 0 ? 'sp-pos-val' : 'sp-neg-val';
+                if (step.kind === 'skip') {
+                    const chDisplay = step.char === ' ' ? '␣' : (step.char ?? '');
+                    return (
+                        `<div class="sp-step sp-step-skip">` +
+                            `<span class="sp-pos">skip '${escapeHtml(chDisplay)}'</span>` +
+                            `<span class="sp-parts">${partsHtml}</span>` +
+                            `<span class="sp-sub ${subCls}">${formatSigned(step.subtotal)}</span>` +
+                        `</div>`
+                    );
+                }
                 if (step.kind === 'gap') {
                     const preview = (step.gapText ?? '').length > 10
                         ? `${(step.gapText ?? '').slice(0, 10)}…`
@@ -264,7 +389,7 @@ function renderV2PopoverHtml(entry: FinderResult, normalizedQuery: string): stri
     return (
         `<div class="sp-header">` +
             `<span class="sp-title">${escapeHtml(bd.title)}</span>` +
-            `<span class="sp-score">${(bd.finalScore / SCORE_SCALE).toFixed(1)} (${normPct}%)</span>` +
+            `<span class="sp-score">${(bd.finalScore / SCORE_SCALE).toFixed(1)} (norm ${normLabel})</span>` +
         `</div>` +
         termBlocks.join('') +
         `<div class="sp-summary">` +
@@ -285,12 +410,13 @@ function renderV2PopoverHtml(entry: FinderResult, normalizedQuery: string): stri
 }
 
 function renderV1PopoverHtml(entry: FzfMatchEntry, normalizedQuery: string): string {
-    const normPct = Math.round(clamp01(entry.getNormScore(normalizedQuery)) * 100);
+    const rawNorm = entry.getNormScore(normalizedQuery);
+    const normLabel = Number.isFinite(rawNorm) ? rawNorm.toFixed(2) : '—';
     const posList = [...entry.positions].sort((a, b) => a - b);
     return (
         `<div class="sp-header">` +
             `<span class="sp-title">${escapeHtml(entry.item.name)}</span>` +
-            `<span class="sp-score">${entry.score} (${normPct}%)</span>` +
+            `<span class="sp-score">${entry.score} (norm ${normLabel})</span>` +
         `</div>` +
         `<div class="sp-summary" style="margin-top:0;padding-top:0;border-top:none;">` +
             `<div class="sp-summary-row"><span>Extended score (fzf@0.5.2)</span><span class="sp-pos-val">${entry.score}</span></div>` +
@@ -390,6 +516,8 @@ function runSearch(): void {
     }
 
     if (normalizedQuery.trim().length === 0) {
+        fzfV2.lastUsedSkipFallback = false;
+        lastV2UsedSkipFallback = false;
         v1TimeEl.textContent = 'search: —';
         v1CountEl.textContent = 'matches: —';
         v2TimeEl.textContent = 'search: —';
@@ -412,6 +540,7 @@ function runSearch(): void {
     const t2Start = performance.now();
     const resV2 = fzfV2.find(normalizedQuery);
     const t2Elapsed = performance.now() - t2Start;
+    lastV2UsedSkipFallback = fzfV2.lastUsedSkipFallback;
 
     const shownV1 = Math.min(resV1.length, maxItems);
     const shownV2 = Math.min(resV2.length, maxItems);
@@ -498,7 +627,7 @@ rebuildBtn.addEventListener('click', () => {
 
 clearCacheBtn.addEventListener('click', () => {
     if (fzfV2) {
-        fzfV2.cache.clear();
+        fzfV2.clearCache();
         runSearch();
     }
 });
@@ -528,7 +657,97 @@ document.querySelectorAll<HTMLButtonElement>('.chip').forEach((chip) => {
     });
 });
 
+function formatControlVal(val: number, decimals?: number): string {
+    return decimals !== undefined ? val.toFixed(decimals) : String(val);
+}
+
+function updateTuningModifiedBadge(): void {
+    let modified = 0;
+    for (const def of TUNING_CONTROLS) {
+        const ref = sliderRefs.get(def.key);
+        const isMod = Math.abs(currentScoring[def.key] - DEFAULT_V2_SCORING[def.key]) > 1e-9;
+        if (isMod) {
+            modified++;
+        }
+        if (ref) {
+            ref.valEl.textContent = formatControlVal(currentScoring[def.key], def.decimals);
+            ref.valEl.classList.toggle('is-modified', isMod);
+        }
+    }
+    tuningModifiedEl.hidden = modified === 0;
+    tuningModifiedEl.textContent = `${modified} modified`;
+}
+
+function initTuningControls(): void {
+    tuningControlsEl.innerHTML = '';
+    sliderRefs.clear();
+
+    for (const def of TUNING_CONTROLS) {
+        const wrap = document.createElement('label');
+        wrap.className = 'tuning-item';
+        wrap.title = def.description;
+
+        const head = document.createElement('div');
+        head.className = 'tuning-item-head';
+
+        const labelEl = document.createElement('span');
+        labelEl.className = 'tuning-label';
+        labelEl.textContent = def.label;
+
+        const valEl = document.createElement('span');
+        valEl.className = 'tuning-val';
+        valEl.textContent = formatControlVal(currentScoring[def.key], def.decimals);
+
+        head.append(labelEl, valEl);
+
+        const input = document.createElement('input');
+        input.type = 'range';
+        input.className = 'tuning-slider';
+        input.min = String(def.min);
+        input.max = String(def.max);
+        input.step = String(def.step);
+        input.value = String(currentScoring[def.key]);
+
+        input.addEventListener('input', () => {
+            const parsed = Number.parseFloat(input.value);
+            if (!Number.isFinite(parsed)) {
+                return;
+            }
+            currentScoring[def.key] = parsed;
+            if (fzfV2) {
+                fzfV2.setScoringConfig({ [def.key]: parsed });
+            }
+            updateTuningModifiedBadge();
+            runSearch();
+        });
+
+        wrap.append(head, input);
+        tuningControlsEl.append(wrap);
+        sliderRefs.set(def.key, { input, valEl, def });
+    }
+
+    updateTuningModifiedBadge();
+}
+
+resetScoringBtn.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    Object.assign(currentScoring, DEFAULT_V2_SCORING);
+    for (const def of TUNING_CONTROLS) {
+        const ref = sliderRefs.get(def.key);
+        if (ref) {
+            ref.input.value = String(DEFAULT_V2_SCORING[def.key]);
+        }
+    }
+    if (fzfV2) {
+        fzfV2.setScoringConfig(DEFAULT_V2_SCORING);
+    }
+    updateTuningModifiedBadge();
+    runSearch();
+});
+
 attachHoverBreakdown(v1ResultsEl, 'v1');
 attachHoverBreakdown(v2ResultsEl, 'v2');
+initTuningControls();
 
 void loadDefaultList();

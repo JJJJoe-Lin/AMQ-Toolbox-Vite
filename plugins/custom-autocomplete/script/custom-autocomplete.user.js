@@ -14,7 +14,7 @@
 // ==/UserScript==
 
 (function() {
-	// \0./main-CYI3n1L0.js
+	// \0./main-Br89Xphq.js
 	var Container = class {
 		self;
 		name;
@@ -1946,6 +1946,16 @@
 			return entries;
 		}
 	};
+	var DEFAULT_ALGO_SCORING = {
+		bonusTargetStart: 1,
+		bonusAfterPrevStart: 2,
+		bonusAfterPrevEnd: 4,
+		scoreNextWordJump: -1,
+		scoreNextWordJumpConsecutive: -3,
+		scoreNextWordJumpConsecutiveExt: -1,
+		scoreConsecutiveAfterJump: -2,
+		scoreExtraChar: -16
+	};
 	var CHAR_CLASS_COUNT = 7;
 	var DELIMITER_CHARS = "/,:;|";
 	var MAX_ASCII = 127;
@@ -2068,7 +2078,8 @@
 		start: -1,
 		end: -1,
 		score: 0,
-		positions: null
+		positions: null,
+		skipped: null
 	};
 	function trySkipAscii(input, caseSensitive, pchar, from) {
 		const n = input.length;
@@ -2110,7 +2121,7 @@
 		}
 		return rune;
 	}
-	function calculateScore(caseSensitive, normalize, input, pattern, sidx, eidx, withPos, prevStart = -1, prevEnd = -1) {
+	function calculateScore(caseSensitive, normalize, input, pattern, sidx, eidx, withPos, prevStart = -1, prevEnd = -1, scoring = DEFAULT_ALGO_SCORING) {
 		let pidx = 0;
 		let score = 0;
 		let inGap = false;
@@ -2133,9 +2144,9 @@
 				}
 				if (pidx === 0) {
 					score += bonus * 2;
-					if (idx === 0) score += 2;
-					if (prevStart >= 0 && idx > prevStart) score += 2;
-					if (prevEnd >= 0 && idx >= prevEnd) score += 4;
+					if (idx === 0) score += scoring.bonusTargetStart;
+					if (prevStart >= 0 && idx > prevStart) score += scoring.bonusAfterPrevStart;
+					if (prevEnd >= 0 && idx >= prevEnd) score += scoring.bonusAfterPrevEnd;
 				} else score += bonus;
 				inGap = false;
 				consecutive++;
@@ -2158,7 +2169,7 @@
 	/**
 	* Fallback linear-space fuzzy matcher (FuzzyMatchV1) used when N * M exceeds slab capacity.
 	*/
-	function fuzzyMatchV1(caseSensitive, normalize, forward, input, pattern, withPos, prevStart = -1, prevEnd = -1) {
+	function fuzzyMatchV1(caseSensitive, normalize, forward, input, pattern, withPos, prevStart = -1, prevEnd = -1, scoring = DEFAULT_ALGO_SCORING) {
 		const M = pattern.length;
 		if (M === 0) return {
 			start: 0,
@@ -2194,26 +2205,362 @@
 				sidx = N - eidx;
 				eidx = N - tmp;
 			}
-			return calculateScore(caseSensitive, normalize, input, normPattern, sidx, eidx, withPos, prevStart, prevEnd);
+			return calculateScore(caseSensitive, normalize, input, normPattern, sidx, eidx, withPos, prevStart, prevEnd, scoring);
 		}
 		return NO_MATCH;
+	}
+	function asciiFuzzyCheckWithSkips(input, pattern, caseSensitive, maxSkips) {
+		const N = input.length;
+		for (let i = 0; i < N; i++) if (input[i] > MAX_ASCII) return true;
+		const M = pattern.length;
+		for (let i = 0; i < M; i++) if (pattern[i] > MAX_ASCII) return false;
+		if (maxSkips === 1) {
+			let p0 = 0;
+			let p1 = 1;
+			for (let i = 0; i < N; i++) {
+				let c = input[i];
+				if (!caseSensitive && c >= CAPITAL_A && c <= CAPITAL_Z) c += 32;
+				if (p1 < M && c === pattern[p1]) p1++;
+				if (p0 < M && c === pattern[p0]) {
+					p0++;
+					if (p0 + 1 > p1) p1 = p0 + 1;
+				}
+				if (p1 >= M) return true;
+			}
+			return p1 >= M;
+		}
+		const p = new Int32Array(maxSkips + 1);
+		for (let s = 0; s <= maxSkips; s++) p[s] = s;
+		for (let i = 0; i < N; i++) {
+			let c = input[i];
+			if (!caseSensitive && c >= CAPITAL_A && c <= CAPITAL_Z) c += 32;
+			for (let s = maxSkips; s >= 0; s--) if (p[s] < M && c === pattern[p[s]]) p[s]++;
+			for (let s = 0; s < maxSkips; s++) if (p[s] + 1 > p[s + 1]) p[s + 1] = p[s] + 1;
+			if (p[maxSkips] >= M) return true;
+		}
+		return p[maxSkips] >= M;
+	}
+	var SKIP_NEG_INF = -32e3;
+	var ACT_NONE = 0;
+	var ACT_LEFT = 1;
+	var ACT_DIAG = 2;
+	var ACT_SKIP = 3;
+	function fuzzyMatchV2WithSkips(caseSensitive, normalize, forward, input, normPattern, withPos, slab, prevStart, prevEnd, maxSkips, scoring) {
+		const M = normPattern.length;
+		const N = input.length;
+		const K = Math.min(maxSkips, M - 1);
+		if (K <= 0 || N < M - K) return NO_MATCH;
+		if (!asciiFuzzyCheckWithSkips(input, normPattern, caseSensitive, K)) return NO_MATCH;
+		const layers = K + 1;
+		const layerSize = M * N;
+		const totalMatrix = layers * layerSize;
+		const needed16 = 3 * N + 3 * totalMatrix + 4 * layers * N;
+		let B;
+		let W;
+		let WS;
+		let H;
+		let C;
+		let P;
+		let prevWordScore;
+		let prevWordCol;
+		let curWordScore;
+		let curWordCol;
+		let T;
+		if (slab !== null && slab.i16.length >= needed16 && slab.i32.length >= N) {
+			let off = 0;
+			B = slab.i16.subarray(off, off += N);
+			W = slab.i16.subarray(off, off += N);
+			WS = slab.i16.subarray(off, off += N);
+			H = slab.i16.subarray(off, off += totalMatrix);
+			C = slab.i16.subarray(off, off += totalMatrix);
+			P = slab.i16.subarray(off, off += totalMatrix);
+			prevWordScore = slab.i16.subarray(off, off += layers * N);
+			prevWordCol = slab.i16.subarray(off, off += layers * N);
+			curWordScore = slab.i16.subarray(off, off += layers * N);
+			curWordCol = slab.i16.subarray(off, off += layers * N);
+			T = slab.i32.subarray(0, N);
+		} else {
+			B = new Int16Array(N);
+			W = new Int16Array(N);
+			WS = new Int16Array(N);
+			H = new Int16Array(totalMatrix);
+			C = new Int16Array(totalMatrix);
+			P = new Int16Array(totalMatrix);
+			prevWordScore = new Int16Array(layers * N);
+			prevWordCol = new Int16Array(layers * N);
+			curWordScore = new Int16Array(layers * N);
+			curWordCol = new Int16Array(layers * N);
+			T = new Int32Array(N);
+		}
+		let prevClass = 0;
+		let wordCount = 0;
+		let curWordId = -1;
+		let p0 = 0;
+		let p1 = 1;
+		for (let pos = 0; pos < N; pos++) {
+			let ch = input[pos];
+			let currClass;
+			if (ch <= MAX_ASCII) {
+				currClass = ASCII_CHAR_CLASSES[ch];
+				if (!caseSensitive && currClass === 4) ch += 32;
+			} else {
+				currClass = charClassOfNonAscii(ch);
+				if (!caseSensitive && currClass === 4) ch = String.fromCharCode(ch).toLowerCase().charCodeAt(0);
+				if (normalize) {
+					ch = normalizeRune(ch);
+					if (!caseSensitive && ch >= CAPITAL_A && ch <= CAPITAL_Z) ch += 32;
+				}
+			}
+			T[pos] = ch;
+			B[pos] = BONUS_MATRIX[prevClass * CHAR_CLASS_COUNT + currClass];
+			if (currClass > 2) {
+				if (prevClass <= 2 || currClass === 4 && prevClass !== 4) {
+					curWordId = wordCount++;
+					WS[pos] = 1;
+				} else WS[pos] = 0;
+				W[pos] = curWordId;
+			} else if (currClass === 2 && curWordId >= 0) {
+				WS[pos] = 2;
+				W[pos] = curWordId;
+			} else {
+				WS[pos] = 0;
+				W[pos] = -1;
+			}
+			prevClass = currClass;
+			if (K === 1) {
+				if (p1 < M && ch === normPattern[p1]) p1++;
+				if (p0 < M && ch === normPattern[p0]) {
+					p0++;
+					if (p0 + 1 > p1) p1 = p0 + 1;
+				}
+			}
+		}
+		if (K === 1 && p1 < M) return NO_MATCH;
+		for (let s = 0; s < layers; s++) {
+			const wOff = s * N;
+			for (let w = 0; w < wordCount; w++) prevWordScore[wOff + w] = SKIP_NEG_INF;
+		}
+		for (let i = 0; i < M; i++) {
+			const pchar = normPattern[i];
+			const maxLayer = i < K ? i : K;
+			for (let s = 0; s <= maxLayer; s++) {
+				const wOff = s * N;
+				for (let w = 0; w < wordCount; w++) curWordScore[wOff + w] = SKIP_NEG_INF;
+				const rowOff = s * layerSize + i * N;
+				const prevRowOff = rowOff - N;
+				const prevLayerPrevRowOff = (s - 1) * layerSize + (i - 1) * N;
+				let inGap = false;
+				if (i === s) {
+					const skipBase = s * scoring.scoreExtraChar;
+					let prevH = SKIP_NEG_INF;
+					for (let col = 0; col < N; col++) {
+						const cell = rowOff + col;
+						const gapScore = prevH !== SKIP_NEG_INF ? Math.max(0, prevH + (inGap ? -1 : -3)) : SKIP_NEG_INF;
+						if (T[col] === pchar) {
+							let score = 16 + B[col] * 2 + skipBase;
+							if (col === 0) score += scoring.bonusTargetStart;
+							if (prevStart >= 0 && col > prevStart) score += scoring.bonusAfterPrevStart;
+							if (prevEnd >= 0 && col >= prevEnd) score += scoring.bonusAfterPrevEnd;
+							if (gapScore === SKIP_NEG_INF || score >= gapScore) {
+								H[cell] = score;
+								C[cell] = 1;
+								P[cell] = ACT_DIAG;
+								inGap = false;
+								const w = W[col];
+								if (w >= 0 && score > curWordScore[wOff + w]) {
+									curWordScore[wOff + w] = score;
+									curWordCol[wOff + w] = col;
+								}
+							} else {
+								H[cell] = gapScore;
+								C[cell] = 0;
+								P[cell] = ACT_LEFT;
+								inGap = true;
+							}
+						} else if (gapScore !== SKIP_NEG_INF) {
+							H[cell] = gapScore;
+							C[cell] = 0;
+							P[cell] = ACT_LEFT;
+							inGap = true;
+						} else {
+							H[cell] = SKIP_NEG_INF;
+							C[cell] = 0;
+							P[cell] = ACT_NONE;
+							inGap = false;
+						}
+						prevH = H[cell];
+					}
+				} else {
+					let prevH = SKIP_NEG_INF;
+					for (let col = 0; col < N; col++) {
+						const cell = rowOff + col;
+						let bestScore = SKIP_NEG_INF;
+						let bestConsec = 0;
+						let bestAct = ACT_NONE;
+						if (prevH !== SKIP_NEG_INF) {
+							bestScore = Math.max(0, prevH + (inGap ? -1 : -3));
+							bestConsec = 0;
+							bestAct = ACT_LEFT;
+						}
+						if (s > 0) {
+							const prevLayerCell = prevLayerPrevRowOff + col;
+							const prevLayerH = H[prevLayerCell];
+							if (prevLayerH !== SKIP_NEG_INF) {
+								const skipScore = prevLayerH + scoring.scoreExtraChar;
+								if (skipScore > bestScore || skipScore === bestScore && bestAct === ACT_LEFT) {
+									bestScore = skipScore;
+									bestConsec = 0;
+									bestAct = ACT_SKIP;
+								}
+							}
+						}
+						if (T[col] === pchar) {
+							let matchScore = SKIP_NEG_INF;
+							let matchConsec = 1;
+							let matchAct = ACT_DIAG;
+							if (col > 0) {
+								const diagCell = prevRowOff + col - 1;
+								const diagH = H[diagCell];
+								if (diagH !== SKIP_NEG_INF) {
+									let b = B[col];
+									const fromJump = P[diagCell] < 0;
+									let consec = C[diagCell] + 1;
+									if (consec > 1) {
+										const fb = B[col - consec + 1];
+										if (b >= 8 && b > fb) consec = 1;
+										else {
+											if (4 > b) b = 4;
+											if (fb > b) b = fb;
+										}
+									}
+									matchScore = diagH + 16 + b + (fromJump && WS[col] === 0 ? scoring.scoreConsecutiveAfterJump : 0);
+									matchConsec = consec;
+									matchAct = ACT_DIAG;
+								}
+							}
+							const w = W[col];
+							const ws = WS[col];
+							if (ws !== 0) {
+								const jumpWord = ws === 1 ? w - 1 : w;
+								if (jumpWord >= 0) {
+									const prevBest = prevWordScore[wOff + jumpWord];
+									const prevCol = prevWordCol[wOff + jumpWord];
+									if (prevBest !== SKIP_NEG_INF && prevCol < col) {
+										const prevC = C[prevRowOff + prevCol];
+										const jumpPenalty = prevC > 1 ? scoring.scoreNextWordJumpConsecutive + (prevC - 2) * scoring.scoreNextWordJumpConsecutiveExt : scoring.scoreNextWordJump;
+										const jumpScore = prevBest + 16 + B[col] + jumpPenalty;
+										if (jumpScore > matchScore) {
+											matchScore = jumpScore;
+											matchConsec = 1;
+											matchAct = -(prevCol + 1);
+										}
+									}
+								}
+							}
+							if (matchScore !== SKIP_NEG_INF && matchScore >= bestScore) {
+								bestScore = matchScore;
+								bestConsec = matchConsec;
+								bestAct = matchAct;
+							}
+						}
+						H[cell] = bestScore;
+						C[cell] = bestConsec;
+						P[cell] = bestAct;
+						inGap = bestAct === ACT_LEFT;
+						prevH = bestScore;
+						const w = W[col];
+						if (w >= 0 && bestScore > curWordScore[wOff + w]) {
+							if (bestAct === ACT_DIAG || bestAct < 0 || bestAct === ACT_SKIP && P[prevLayerPrevRowOff + col] !== ACT_LEFT) {
+								curWordScore[wOff + w] = bestScore;
+								curWordCol[wOff + w] = col;
+							}
+						}
+					}
+				}
+			}
+			const tmpScore = prevWordScore;
+			prevWordScore = curWordScore;
+			curWordScore = tmpScore;
+			const tmpCol = prevWordCol;
+			prevWordCol = curWordCol;
+			curWordCol = tmpCol;
+		}
+		let bestScore = 0;
+		let bestLayer = -1;
+		let bestCol = -1;
+		for (let s = 0; s < layers; s++) {
+			const lastRowOff = s * layerSize + (M - 1) * N;
+			for (let col = 0; col < N; col++) {
+				const score = H[lastRowOff + col];
+				if (score <= 0) continue;
+				if (forward && score > bestScore || !forward && score >= bestScore) {
+					bestScore = score;
+					bestLayer = s;
+					bestCol = col;
+				}
+			}
+		}
+		if (bestLayer < 0) return NO_MATCH;
+		const positions = withPos ? /* @__PURE__ */ new Set() : null;
+		const skipped = withPos && bestLayer > 0 ? [] : null;
+		let s = bestLayer;
+		let i = M - 1;
+		let j = bestCol;
+		let firstMatched = bestCol;
+		let lastMatched = -1;
+		while (i >= 0 && j >= 0) {
+			const act = P[s * layerSize + i * N + j];
+			if (act === ACT_LEFT) j--;
+			else if (act === ACT_SKIP) {
+				if (skipped !== null) skipped.push(i);
+				s--;
+				i--;
+			} else if (act === ACT_DIAG) {
+				if (positions !== null) positions.add(j);
+				if (lastMatched < 0) lastMatched = j;
+				firstMatched = j;
+				if (i === s) {
+					if (skipped !== null) for (let k = i - 1; k >= 0; k--) skipped.push(k);
+					break;
+				}
+				i--;
+				j--;
+			} else if (act < 0) {
+				if (positions !== null) positions.add(j);
+				if (lastMatched < 0) lastMatched = j;
+				firstMatched = j;
+				i--;
+				j = -act - 1;
+			} else break;
+		}
+		if (lastMatched < 0) return NO_MATCH;
+		if (skipped !== null) skipped.reverse();
+		return {
+			start: firstMatched,
+			end: lastMatched + 1,
+			score: bestScore,
+			positions,
+			skipped
+		};
 	}
 	/**
 	* Optimal Smith-Waterman fuzzy matcher (FuzzyMatchV2) ported from junegunn/fzf.
 	*/
-	function fuzzyMatchV2(caseSensitive, normalize, forward, input, pattern, withPos, slab, prevStart = -1, prevEnd = -1) {
+	function fuzzyMatchV2(caseSensitive, normalize, forward, input, pattern, withPos, slab, prevStart = -1, prevEnd = -1, maxSkips = 0, scoring = DEFAULT_ALGO_SCORING) {
 		const M = pattern.length;
 		if (M === 0) return {
 			start: 0,
 			end: 0,
 			score: 0,
-			positions: withPos ? /* @__PURE__ */ new Set() : null
+			positions: withPos ? /* @__PURE__ */ new Set() : null,
+			skipped: null
 		};
 		const N = input.length;
-		if (N < M) return NO_MATCH;
 		const normPattern = normalizePatternRunes(pattern, caseSensitive, normalize);
+		if (maxSkips > 0 && M > 1) return fuzzyMatchV2WithSkips(caseSensitive, normalize, forward, input, normPattern, withPos, slab, prevStart, prevEnd, maxSkips, scoring);
+		if (N < M) return NO_MATCH;
 		const needed16 = 9 * N + 2 * N * M;
-		if (slab !== null && needed16 > slab.i16.length) return fuzzyMatchV1(caseSensitive, normalize, forward, input, normPattern, withPos, prevStart, prevEnd);
+		if (slab !== null && needed16 > slab.i16.length) return fuzzyMatchV1(caseSensitive, normalize, forward, input, normPattern, withPos, prevStart, prevEnd, scoring);
 		const idx = asciiFuzzyIndex(input, normPattern, caseSensitive);
 		if (idx < 0) return NO_MATCH;
 		let H0;
@@ -2309,9 +2656,9 @@
 			const gapScore = gapH0 > 0 ? gapH0 : 0;
 			if (ch === pchar0) {
 				let score = 16 + bonus * 2;
-				if (pos === 0) score += 2;
-				if (prevStart >= 0 && pos > prevStart) score += 2;
-				if (prevEnd >= 0 && pos >= prevEnd) score += 4;
+				if (pos === 0) score += scoring.bonusTargetStart;
+				if (prevStart >= 0 && pos > prevStart) score += scoring.bonusAfterPrevStart;
+				if (prevEnd >= 0 && pos >= prevEnd) score += scoring.bonusAfterPrevEnd;
 				if (M === 1 && (forward && score > maxScore || !forward && score >= maxScore)) {
 					maxScore = score;
 					maxScorePos = pos;
@@ -2382,7 +2729,8 @@
 				if (T[col] === pcharRow) {
 					s1 = H[diagCell] + 16;
 					let b = B[col];
-					consecutive = (C[diagCell] < 0 ? 1 : C[diagCell]) + 1;
+					const fromJump = C[diagCell] < 0;
+					consecutive = (fromJump ? 1 : C[diagCell]) + 1;
 					if (consecutive > 1) {
 						const fb = B[col - consecutive + 1];
 						if (b >= 8 && b > fb) consecutive = 1;
@@ -2391,7 +2739,7 @@
 							if (fb > b) b = fb;
 						}
 					}
-					let matchScore = s1 + b;
+					let matchScore = s1 + b + (fromJump && WS[col] === 0 ? scoring.scoreConsecutiveAfterJump : 0);
 					let jumpedFrom = -1;
 					const w = W[col];
 					const ws = WS[col];
@@ -2401,7 +2749,8 @@
 							const prevBest = prevWordScore[jumpWord];
 							const prevCol = prevWordCol[jumpWord];
 							if (prevBest > 0 && prevCol < col) {
-								const jumpPenalty = C[prevRowOffset + prevCol - f0] > 1 ? -3 : -1;
+								const prevC = C[prevRowOffset + prevCol - f0];
+								const jumpPenalty = prevC > 1 ? scoring.scoreNextWordJumpConsecutive + (prevC - 2) * scoring.scoreNextWordJumpConsecutiveExt : scoring.scoreNextWordJump;
 								const jumpScore = prevBest + 16 + B[col] + jumpPenalty;
 								if (jumpScore > matchScore) {
 									matchScore = jumpScore;
@@ -2411,7 +2760,7 @@
 						}
 					}
 					if (matchScore < s2) {
-						s1 += B[col];
+						s1 = matchScore;
 						consecutive = 0;
 					} else {
 						s1 = matchScore;
@@ -2528,6 +2877,17 @@
 			return total;
 		}
 	};
+	var SCORE_UNMATCHED_CHAR = -.2;
+	var LAZY_SKIP_NORM_THRESHOLD = .5;
+	var DEFAULT_V2_SCORING = {
+		...DEFAULT_ALGO_SCORING,
+		scoreUnmatchedChar: SCORE_UNMATCHED_CHAR,
+		minTermLenForSkip: 5,
+		lazySkipNormThreshold: LAZY_SKIP_NORM_THRESHOLD
+	};
+	function maxSkipsForTerm(termLen, minLen = 5) {
+		return termLen >= minLen ? 1 : 0;
+	}
 	var FinderResult = class {
 		item;
 		positions;
@@ -2539,8 +2899,10 @@
 		score;
 		basic_score;
 		touched;
-		constructor(item) {
+		scoring;
+		constructor(item, scoring = DEFAULT_V2_SCORING) {
 			this.item = item;
+			this.scoring = scoring;
 			this.positions = /* @__PURE__ */ new Set();
 			this.start = item.name.length;
 			this.end = 0;
@@ -2579,8 +2941,8 @@
 			const concat_value = terms.join("");
 			const token_count = terms.length;
 			const len = concat_value.length;
-			const orderBonus = (token_count - 1) * 6;
-			return (16 * len + 10 * (len - 1) + 10 * (token_count + 1) + 2 + orderBonus) * 10;
+			const orderBonus = (token_count - 1) * (this.scoring.bonusAfterPrevStart + this.scoring.bonusAfterPrevEnd);
+			return (16 * len + 10 * (len - 1) + 10 * (token_count + 1) + this.scoring.bonusTargetStart + orderBonus) * 10;
 		}
 		#badScore(terms) {
 			const len = terms.join("").length;
@@ -2597,10 +2959,17 @@
 		items;
 		default_entries;
 		cache = new ChunkCache();
+		skipCache = new ChunkCache();
+		scoring;
+		lastUsedSkipFallback = false;
 		chunkCount;
 		slab = makeSlab();
 		_dirty = [];
-		constructor(itemList) {
+		constructor(itemList, scoring) {
+			this.scoring = {
+				...DEFAULT_V2_SCORING,
+				...scoring
+			};
 			const items = new Array(itemList.length);
 			const entries = new Array(itemList.length);
 			for (let idx = 0; idx < itemList.length; idx++) {
@@ -2614,16 +2983,26 @@
 					runes: strToRunes(normalized)
 				};
 				items[idx] = item;
-				entries[idx] = new FinderResult(item);
+				entries[idx] = new FinderResult(item, this.scoring);
 			}
 			this.items = items;
 			this.default_entries = entries;
 			this.chunkCount = Math.ceil(items.length / 128);
 		}
+		setScoringConfig(update) {
+			const prevMinLen = this.scoring.minTermLenForSkip;
+			Object.assign(this.scoring, update);
+			if (this.scoring.minTermLenForSkip !== prevMinLen) this.skipCache.clear();
+		}
 		dispose() {
 			this.cache.clear();
+			this.skipCache.clear();
 		}
-		matchTermInChunk(chunkIdx, termKey, pattern, candidateMask, saveToCache, usePrevPos, outMask) {
+		clearCache() {
+			this.cache.clear();
+			this.skipCache.clear();
+		}
+		matchTermInChunk(chunkIdx, termKey, pattern, candidateMask, saveToCache, usePrevPos, maxSkips, targetCache, outMask) {
 			outMask[0] = 0;
 			outMask[1] = 0;
 			outMask[2] = 0;
@@ -2647,7 +3026,7 @@
 						prevStart = prev.lastStart;
 						prevEnd = prev.lastEnd;
 					}
-					const match = fuzzyMatchV2(false, true, true, this.items[itemIdx].runes, pattern, true, this.slab, prevStart, prevEnd);
+					const match = fuzzyMatchV2(false, true, true, this.items[itemIdx].runes, pattern, true, this.slab, prevStart, prevEnd, maxSkips, this.scoring);
 					if (match.start >= 0) {
 						setBitmapBit(outMask, localIdx);
 						anyMatched = true;
@@ -2657,14 +3036,14 @@
 			}
 			else for (let localIdx = 0; localIdx < chunkLen; localIdx++) {
 				const itemIdx = base + localIdx;
-				const match = fuzzyMatchV2(false, true, true, this.items[itemIdx].runes, pattern, true, this.slab);
+				const match = fuzzyMatchV2(false, true, true, this.items[itemIdx].runes, pattern, true, this.slab, -1, -1, maxSkips, this.scoring);
 				if (match.start >= 0) {
 					setBitmapBit(outMask, localIdx);
 					anyMatched = true;
 					this.recordMatch(itemIdx, match);
 				}
 			}
-			if (saveToCache) this.cache.add(chunkIdx, termKey, new Uint32Array(outMask));
+			if (saveToCache) targetCache.add(chunkIdx, termKey, new Uint32Array(outMask));
 			return anyMatched;
 		}
 		recordMatch(itemIdx, match) {
@@ -2675,32 +3054,28 @@
 			}
 			target.merge(match);
 		}
-		/**
-		* Multi-term fuzzy search using per-chunk bitmap caching (inspired by junegunn/fzf).
-		* Every space-separated term must match; scores and highlight positions are merged.
-		*/
-		extendedFind(input, limit = 1e3) {
-			const terms = BuildTerms(input);
-			if (terms.length === 0) return [];
+		runSearchPass(terms, patterns, cacheKeys, useSkips) {
 			for (const entry of this._dirty) entry.reset();
 			this._dirty.length = 0;
-			const patterns = terms.map((t) => normalizePatternRunes(strToRunes(t), false, true));
-			const cacheKeys = patterns.map((p) => String.fromCharCode(...p));
 			const activeMask = createChunkBitmap();
 			const nextMask = createChunkBitmap();
 			const intersectMask = createChunkBitmap();
 			for (let chunkIdx = 0; chunkIdx < this.chunkCount; chunkIdx++) {
 				const term0 = cacheKeys[0];
-				const exact0 = this.cache.lookup(chunkIdx, term0);
-				const candidate0 = exact0 ?? this.cache.search(chunkIdx, term0) ?? null;
+				const skips0 = useSkips ? maxSkipsForTerm(patterns[0].length, this.scoring.minTermLenForSkip) : 0;
+				const cache0 = skips0 > 0 ? this.skipCache : this.cache;
+				const exact0 = cache0.lookup(chunkIdx, term0);
+				const candidate0 = exact0 ?? cache0.search(chunkIdx, term0) ?? null;
 				if (candidate0 !== null && isBitmapEmpty(candidate0)) {
-					if (exact0 === void 0) this.cache.add(chunkIdx, term0, createChunkBitmap());
+					if (exact0 === void 0) cache0.add(chunkIdx, term0, createChunkBitmap());
 					continue;
 				}
-				if (!this.matchTermInChunk(chunkIdx, term0, patterns[0], candidate0, exact0 === void 0, false, activeMask)) continue;
+				if (!this.matchTermInChunk(chunkIdx, term0, patterns[0], candidate0, exact0 === void 0, false, skips0, cache0, activeMask)) continue;
 				for (let t = 1; t < cacheKeys.length; t++) {
 					const termKey = cacheKeys[t];
-					const cachedMask = this.cache.lookup(chunkIdx, termKey) ?? this.cache.search(chunkIdx, termKey);
+					const skipsT = useSkips ? maxSkipsForTerm(patterns[t].length, this.scoring.minTermLenForSkip) : 0;
+					const cacheT = skipsT > 0 ? this.skipCache : this.cache;
+					const cachedMask = cacheT.lookup(chunkIdx, termKey) ?? cacheT.search(chunkIdx, termKey);
 					let maskToUse = activeMask;
 					if (cachedMask !== void 0) {
 						intersectMask[0] = activeMask[0] & cachedMask[0];
@@ -2710,7 +3085,7 @@
 						if (isBitmapEmpty(intersectMask)) break;
 						maskToUse = intersectMask;
 					}
-					if (!this.matchTermInChunk(chunkIdx, termKey, patterns[t], maskToUse, false, true, nextMask)) break;
+					if (!this.matchTermInChunk(chunkIdx, termKey, patterns[t], maskToUse, false, true, skipsT, cacheT, nextMask)) break;
 					activeMask[0] = nextMask[0];
 					activeMask[1] = nextMask[1];
 					activeMask[2] = nextMask[2];
@@ -2720,10 +3095,11 @@
 			const filtered_entries = this._dirty.filter((e) => e.matched === terms.length);
 			let queryLen = 0;
 			for (const term of terms) queryLen += term.length;
+			const penaltyFactor = -this.scoring.scoreUnmatchedChar * 10;
 			for (const entry of filtered_entries) {
 				const scaled = entry.score * 10;
 				const unmatched = entry.item.normalized.length - queryLen;
-				const penalty = unmatched > 0 ? unmatched : 0;
+				const penalty = unmatched > 0 && penaltyFactor > 0 ? Math.round(unmatched * penaltyFactor) : 0;
 				entry.score = scaled > penalty ? scaled - penalty : 1;
 			}
 			filtered_entries.sort((a, b) => {
@@ -2731,7 +3107,30 @@
 				if (a.item.normalized.length !== b.item.normalized.length) return a.item.normalized.length - b.item.normalized.length;
 				return a.start - b.start;
 			});
-			return filtered_entries.slice(0, limit);
+			return filtered_entries;
+		}
+		/**
+		* Multi-term fuzzy search using per-chunk bitmap caching (inspired by junegunn/fzf).
+		* Runs a fast 0-skip pass first, and lazily falls back to 1-skip typo tolerance only when
+		* no exact match exists or the top exact match's normalized score is below LAZY_SKIP_NORM_THRESHOLD.
+		*/
+		extendedFind(input, limit = 1e3) {
+			this.lastUsedSkipFallback = false;
+			const terms = BuildTerms(input);
+			if (terms.length === 0) return [];
+			const patterns = terms.map((t) => normalizePatternRunes(strToRunes(t), false, true));
+			const cacheKeys = patterns.map((p) => String.fromCharCode(...p));
+			const exactEntries = this.runSearchPass(terms, patterns, cacheKeys, false);
+			let hasSkipEligibleTerm = false;
+			for (const p of patterns) if (maxSkipsForTerm(p.length, this.scoring.minTermLenForSkip) > 0) {
+				hasSkipEligibleTerm = true;
+				break;
+			}
+			if (hasSkipEligibleTerm && (exactEntries.length === 0 || exactEntries[0].getNormScore(input) < this.scoring.lazySkipNormThreshold)) {
+				this.lastUsedSkipFallback = true;
+				return this.runSearchPass(terms, patterns, cacheKeys, true).slice(0, limit);
+			}
+			return exactEntries.slice(0, limit);
 		}
 		/**
 		* Full search: runs multi-term matching with positional order bonuses applied
